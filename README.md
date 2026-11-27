@@ -1,62 +1,82 @@
 # Absolute Solver
 
-Cortico 的跨设备运行时：**把 Cortico 的能力投影到你的各种设备**——桌宠/对话界面、声音、工作区与工具。通过 SSH 抵达设备，每台设备本地同时运行 ASR、TTS 和 LLM。
+Coo 中安装和启用的产品是 **`cortico-world-absolute-solver` World**。它持有设备 hub、传输与 Cortico 接线，并提供服务目录、网页投影、审批和回执能力；`absolute-solver-core` 是 World 内部复用的便携引擎。
 
-## 主线
+```text
+Cortico / Persona                 大脑：决策、记忆、人格
+        │
+cortico-world-absolute-solver      Coo 安装/启用的 World
+  ├─ hub + WS + pushEvent/outputTap/onRunPhase
+  ├─ tools + webUi + config + facts
+  ├─ profiles/cardputer、profiles/web
+  └─ absolute-solver-core          内部引擎：协议、会话、审批、回执
 
-- **Cortico/DSH（大脑）** — Persona、会话、记忆、代码工作、工具选择。
-- **SSH（通道与门）** — 加密传输、主机身份校验、账户授权、端口转发。
-- **每台设备（本地算力）** — 本地同时跑 ASR / TTS / LLM，是可独立工作的感知、表达和推理节点。
-- **设备登记表（可选，事实）** — 记录地址、账户、能力和最近回执；不代理消息、不颁发临时授权。
-
-一句话：Cortico 用 SSH 把自己的能力投影到设备上，用设备本地的语音和模型干活，并拿回真实回执。
-
-## 当前状态（2026-11-06）
-
-方向已切换为 SSH 优先：
-
-- 旧的 Hub / Presence（存在位置）/ 无门权限实现已归档到 `archive/pre-ssh-2026-11-06` 分支，不再是主线；
-- SSH 传输与设备本地 ASR/TTS/LLM 调用的最小实现**尚未落地**，`main` 当前只是干净基线。
-
-详见 [宪法](docs/SOLVER_CONSTITUTION.md)、[North Star](docs/north-star.md) 和 [方向切换任务卡](docs/tasks/2026-11-06-ssh-first-pivot.md)。
-
-## 网络：局域网直连 + Tailscale 广播
-
-- **局域网直连**：同网设备直接访问 `https://<局域网IP>:18112`（自签证书）。
-- **Tailscale 广播**：运行 `node tools/host-projection.mjs` 后，再 `node tools/tailscale-broadcast.mjs`，tailnet 内用有效证书访问 `https://<machine>.<tailnet>.ts.net/`；`--reset` 撤销。
-- **SSH**：`device.host` 可填局域网 IP、`100.x` Tailscale IP 或 MagicDNS 名。
-
-## 主界面：Live2D 面对面
-
-```powershell
-node tools/sync-face-assets.mjs   # 首次：从 Coo 复制图包/kit/转换器
-node tools/host-projection.mjs
+MicroDuck / xuegeros World         独立的 robotd / KISS 安全适配
+  └─ 可依赖同一 core；不复制机制
 ```
 
-浏览器打开 `https://<IP>:18112/`（本机也可 `http://127.0.0.1:18111/`）：
+依赖由 World 指向 core；core 不 import Cortico 或任何具体 World。Cardputer 是 Absolute Solver World 的 profile，旧 `cortico-world-cardputer` 仅保留兼容入口。
 
-- `/` = **第一界面：Cortico 对话**。只有消息、输入框、麦克风；设置键不投影，模型/TTS/ASR 都在主机侧。
-- `/figure` = **第二界面：Live2D 人物**。一个按键都没有，自己收表情指令与 TTS 音频。
-- **复用 Coo 图包渲染**（Cubism Core + `backends/live2d.js` + `kit/body.js`），不自研引擎；同源、非 iframe；按窗口大小自适应取景。
-- **SSE 下行 + HTTPS 上行**，两个界面接同一个 Cortico/Coo Persona。
-- **兼容桌宠**：旧页仍在 `/pet`；可选的桌面悬浮窗 `node tools/face-window.mjs`（透明/无边框/置顶/穿透），网页仍是主线。
-- 模型导入走 API（`POST /face/models/import-path`），开源时与一键导入插件对接。
+**架构正典：[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)。** 产品目标见 [`docs/north-star.md`](docs/north-star.md)。两者冲突时以 ARCHITECTURE 为准。
 
-## 原则
+## 当前状态
 
-- **复用优先**：`ssh`/`scp`/`rsync`/端口转发、设备自带的服务管理、Cortico 既有能力；不重写传输和认证。
-- **一台设备一个本地栈**：ASR、TTS、LLM 在设备上同时运行，不集中到单机。
-- **权限就是账户权限**：由 SSH 账户在操作系统和 sudo 策略中的实际权限决定；Solver 不放大、不绕过。高风险动作沿用操作系统或 Cortico 的确认。
-- **回执必须真实**：成功、失败、超时都来自真实 SSH 会话的退出码和输出。
+- **World 是安装与验收单位** `packages/cortico-world-absolute-solver`：装配 hub、WebSocket、宿主事件、输出旁路、运行阶段与工具；目录/网页投影保留为能力。
+- **独立 Node core 是内部引擎** `packages/absolute-solver-core`：公共协议、会话、审批、回执和假设备自检；要求 Node 22+，不依赖 Cortico、具体硬件或在线模型服务。
+- **Cardputer 10/10 是基座的第一次真机集成验收**：语音/打字 → 主机侧 ASR → 流式回答 → 审批 → 执行回读 → TTS → L2 回执；它检验基座能否被消费者接入。
+- 六块公共语义分阶段上提；路由、回执、媒体和目录仍有实现留在消费者中，具体边界见架构文档。
+- Cardputer profile 仍是**草稿**：保留原固件默认值、能力和兼容 UI；真实设备 conformance、Ayxi 固件与执行端接线仍待完成。
 
-## 开发与验证
+## 独立演示
 
-需要 Rust stable 和 Node 22：
+不启动 Cortico、Coo、TTS、ASR 或硬件，在仓库目录运行：
 
 ```powershell
-cargo fmt --check
-cargo test
-node --test tools/*.test.mjs packages/cortico-world-absolute-solver/test/world.test.mjs
+npm install --ignore-scripts
+npm run demo
+npm run doctor
+npm test
+npm run test:pack
 ```
 
-原始运行证据在 `D:\11\Logs`。不要把 API key、token、服务器密码或私钥提交到仓库。
+根目录通过 npm workspaces 统一安装 `packages/*`，自动链接 World、兼容壳与 core；包的运行时依赖使用版本范围，归档不包含 sibling `file:` 路径。core 本身无运行时依赖，可在其包目录直接运行演示、自检与测试。
+
+`npm run test:pack` 保留 core 的公开导出、包内测试、演示和自检，并把 **World 归档安装到仓库外**，经默认 `definition → preflight → create → start` 和真实回环 WebSocket 验证五步链路。测试在隔离项目中供应 core、锁定版本 ws 和 World 的归档，验证组合产物；它不证明尚未执行的 registry 发布或真实 Coo UI 安装。
+
+发布建议为 core 独立公开包，World 依赖 `absolute-solver-core@^0.1.0`；当前代码按这一方式准备，尚未发布本轮产物。正式从 registry 安装前，须先发布相应 core 版本，再发布 World。发布顺序、弃用命令、token 规则和回滚方式见 [`docs/RELEASING.md`](docs/RELEASING.md)。
+
+演示走完 `hello → message → delta → confirm → receipt` 并打印回执。假设备证据必须标为 `simulated`；通过自检和 mock 不能替代 Cardputer 真机 L2 验收。
+
+## 源码入口
+
+| 路径 | 内容 |
+|---|---|
+| [`packages/cortico-world-absolute-solver/`](packages/cortico-world-absolute-solver/) | Coo World 产品入口、hub/传输、profiles、工具、配置、网页投影 |
+| [`packages/absolute-solver-core/`](packages/absolute-solver-core/) | World 内部 Node 22+ 便携引擎；协议、会话、审批、回执与假设备自检 |
+| [`packages/cortico-world-cardputer/`](packages/cortico-world-cardputer/) | Cardputer profile 兼容壳；旧配置/工具名保留，公共运行层从 World 复用 |
+| [`tools/`](tools/) | 现有 Host 投影、Live2D、访问许可等工具；网页传输是可插拔消费者 |
+| [`src/`](src/) | **Legacy** Rust Hub 源码，保留作历史参考；不作为当前主入口 |
+| [`schemas/`](schemas/) | Legacy Rust Hub 线协议 schema |
+
+## 文档与记录
+
+| 文档 | 角色 |
+|---|---|
+| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | **唯一架构正典**：三层边界、六块基座契约、便携验收、首轮真机集成 |
+| [`docs/north-star.md`](docs/north-star.md) | 产品目标 |
+| [`docs/RELEASING.md`](docs/RELEASING.md) | 发布顺序、deprecate 策略、token 规则、仓库外安装验证与回滚 |
+| [`docs/protocol.md`](docs/protocol.md) | Legacy Rust Hub 线协议 v1，非当前 Node 基座契约 |
+| [`docs/tasks/`](docs/tasks/) | 决策与验收记录 |
+| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) §9 | Cardputer 首轮验收指标与证据包 |
+| [`docs/archive/`](docs/archive/) | 被取代的设计文档，只读 |
+
+## 非目标
+
+- 不要求 Cardputer/浏览器本地跑 ASR/TTS/LLM。
+- 不把 SSH 当实时应用数据通道；SSH 只负责登录、部署、隧道和服务控制。
+- 不把 `sent`、SSH 退出码或 mock 桥当成“设备已显示/已播放/已执行”。
+- 不把一轮回复广播给所有在线设备，不把“在线”当“有人在场”。
+
+## 验证
+
+便携性先由独立包的单测、假设备闭环和 doctor 验证；真机集成以 Cardputer 连续 10/10 回合为准，见 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) §9。Ayxi 外部 mock 桥可作固件联调参照，不能替代真机 L2 证据。

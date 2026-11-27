@@ -10,6 +10,7 @@ export function createFaceClient({
   onVoice = () => {},
   onError = () => {},
   onTranscript = () => {},
+  onNavigate = () => {},
 } = {}) {
   let source = null;
   let lastUser = { text: '', at: 0 };
@@ -57,6 +58,12 @@ export function createFaceClient({
       let data;
       try { data = JSON.parse(event.data); } catch { return; }
       onTranscript(data);
+    });
+
+    es.addEventListener('nav', (event) => {
+      let data;
+      try { data = JSON.parse(event.data); } catch { return; }
+      if (data.to) onNavigate(data);
     });
 
     return es;

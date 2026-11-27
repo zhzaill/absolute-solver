@@ -1,0 +1,15 @@
+{
+  "name": "absolute-solver",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Coo Absolute Solver World, device profiles and its portable core engine.",
+  "engines": { "node": ">=22" },
+  "workspaces": ["packages/*"],
+  "scripts": {
+    "demo": "node packages/absolute-solver-core/bin/demo.mjs",
+    "doctor": "node packages/absolute-solver-core/bin/doctor.mjs",
+    "test:pack": "node tools/check-core-package.mjs",
+    "test": "node --test packages/absolute-solver-core/test/*.test.mjs packages/cortico-world-absolute-solver/test/*.test.mjs packages/cortico-world-cardputer/test/*.test.mjs"
+  }
+}

@@ -1,11 +1,15 @@
 # Absolute Solver 当前可信项目现状
 
-> **2026-11-06 方向变更**：主线已切换为 SSH 优先（Cortico 通过 SSH 抵达设备，每台设备本地同时运行 ASR/TTS/LLM）。旧的 Presence（存在位置）与「无门权限」模型已归档到 `archive/pre-ssh-2026-11-06` 分支，不再是主线。本文以下内容是切换前的快照，仅作历史证据参考。新方向见 `docs/SOLVER_CONSTITUTION.md`、`docs/north-star.md`、`docs/tasks/2026-11-06-ssh-first-pivot.md`。
+> **2026-11-27 World 产品边界更新**：Coo 安装/启用单位为 `cortico-world-absolute-solver`，core 为内部引擎，Cardputer 为 profile（旧包暂留兼容壳）。本机 World 接线与仓库外组合归档验收已通过；registry 发布、真实 Coo 安装界面与真机验收仍未执行。当前证据见 `docs/tasks/2026-11-27-world-product-boundary.md`；下文仍为历史快照。
+
+> **2026-11-06 方向变更**：主线已切换为 SSH 优先（Cortico 通过 SSH 抵达设备，每台设备本地同时运行 ASR/TTS/LLM）。旧的 Presence（存在位置）与「无门权限」模型已归档到 `archive/pre-ssh-2026-11-06` 分支，不再是主线。本文以下内容是切换前的快照，仅作历史证据参考。
+>
+> **2026-11-26 架构正典更新**：上述“SSH 唯一传输、每台设备本地模型”的口径已被 `docs/ARCHITECTURE.md` 取代。现行口径是：一个核心配多种设备 profile；Cardputer/浏览器/MicroDuck 用主机侧模型，PC/服务器用本机模型；SSH 只管管理面，应用数据走 HTTPS/WSS。本文仅作历史快照。
 
 更新时间：2026-10-30（Asia/Shanghai）
 适用范围：仅 Absolute Solver 仓库、Hub/Body/Provider 运行链路及其验收证据。本文是日期快照，不代替源代码、实际运行结果和 `D:\11\Logs` 原始报告。
 
-接手开发总手册：`docs/ABSOLUTE_SOLVER_REQUIREMENTS_AND_IMPLEMENTATION.md`。其中的阶段拆分、代码入口、接口边界和验收矩阵以本快照、源代码及 `D:\11\Logs` 为事实来源。
+架构正典：`docs/ARCHITECTURE.md`。旧需求/实现手册已归档到 `docs/archive/ABSOLUTE_SOLVER_REQUIREMENTS_AND_IMPLEMENTATION.md`，只作历史参考；阶段拆分、代码入口、接口边界和验收矩阵以本快照、源代码及 `D:\11\Logs` 为事实来源。
 
 ## 证据规则
 
@@ -46,7 +50,7 @@ Absolute Solver 的目标是：让同一个 Cortico Persona 通过局域网统�
 
 ### 二阶段访问许可（2026-10-29）
 
-状态：**in_progress**。Hub 独立访问状态机、`access.*` WebSocket 消息、HTTP request/state/consume/result/revoke、Tauri Host 本地 Allow/Reject 面板、固定 TTS/ASR Host Agent 和 Cortico World 请求/状态工具已实现并通过隔离测试；Windows 直接启动入口已修复。服务器隔离环境已在 2026-10-30 复核后清理，生产 TTS `/healthz` 仍为 HTTP 200。目标 Host 本地确认、真实 TTS/ASR 回执尚未完成；一次启动尝试回显的生产 TTS key 仍须由服务管理端轮换并验证旧 key 失效。证据见 `docs/tasks/2026-10-29-access-grant.md` 与 `D:\11\Logs\2026-10-29-absolute-solver-access-grant.md`；不得标记 accepted。
+状态：**in_progress**。Hub 独立访问状态机、`access.*` WebSocket 消息、HTTP request/state/consume/result/revoke、固定 TTS/ASR Host Agent 和 Cortico World 请求/状态工具已实现并通过隔离测试；Windows 直接启动入口已修复。旧的 Tauri Host 本地 Allow/Reject 面板已于 2026-11-26 随 `desktop/tauri-host` 一起移除；通信中控改由 `packages/cortico-world-cardputer` 承担。服务器隔离环境已在 2026-10-30 复核后清理，生产 TTS `/healthz` 仍为 HTTP 200。目标 Host 本地确认、真实 TTS/ASR 回执尚未完成；一次启动尝试回显的生产 TTS key 仍须由服务管理端轮换并验证旧 key 失效。证据见 `docs/tasks/2026-10-29-access-grant.md` 与 `D:\11\Logs\2026-10-29-absolute-solver-access-grant.md`；不得标记 accepted。
 
 2026-10-30 补充：服务器 TTS 上游与网关按依赖顺序重启后，`18080/healthz` 返回 `ok=true, upstream_alive=true`，`9880/docs` 返回 HTTP 200。本机 Coo 原生桌宠收到测试输入“本机语音测试完成。”，产生 `tts.voice` WAV（约 2 秒），随后调用 `audio_play` 与 `audio_queue`；播放端状态为 Windows WPF MediaPlayer online、音量 80%，队列收尾为空且没有 `audio-play.failed`。这证明声音经过运行 Coo 的本机播放链路；它不替代二阶段目标 Host Allow 和跨主机 `access.result` 验收。
 
@@ -61,7 +65,7 @@ Agent 只接受 `/v1/audio/speech` 和 `/v1/audio/transcriptions`，服务端密
 | TTS 段级回执 | accepted；生产正常分段与 Body 队列打断均已实跑验收 | `D:\11\Logs\2026-10-27-tts-segment-receipts.md`、`D:\11\Logs\2026-10-27-tts-segment-receipts-production-deploy.md`、`D:\11\Logs\2026-10-27-tts-segment-receipts-body-production.md` |
 | Cortico 协作边界 | 架构职责已明确；服务已恢复、运行调试中；生产量化未验收（尚无可关联的自然事件样本） | `docs/tasks/2026-10-27-cortico-collaboration-metrics.md`、`D:\11\Logs\2026-10-27-cortico-collaboration-baseline.md`、`D:\11\Logs\2026-10-27-cortico-runtime-debug.md` |
 | Coo 跨 Host 串门与环境感知（三阶段） | `in_progress`：ProjectionVisit、Host 本地确认、固定底部原生 `/pet` 窗口、Cortico `solver_request_visit`/`solver_return_visit`/`solver_environment`、本机桌宠隐藏与 audio-play 自动播放静音适配已实现并通过本机/隔离测试；插件包工作区版本为 `0.3.1`（仅 dry-run，尚未发布）；`192.168.1.166` 服务器桌面真实显示、远端 TTS 播放、截图和返回/断线证据尚未完成，不能 accepted | `docs/tasks/2026-10-30-coo-host-visit.md`、`D:\11\Logs\2026-10-30-coo-host-visit.md` |
-| Cortico 现有平台能力复用 | 已完成源码/运行边界核对；生产 QQ 已挂载但 NapCat 未连接、名单为空；Cortico ASR/VTuber 扩展未部署 | `docs/SOLVER_CONTENT_MAP.md`、`D:\11\Logs\2026-10-27-Solver-宪法与内容整理.md`、`D:\11\Logs\2026-10-27-Cortico启动与连接.md` |
+| Cortico 现有平台能力复用 | 已完成源码/运行边界核对；生产 QQ 已挂载但 NapCat 未连接、名单为空；Cortico ASR/VTuber 扩展未部署 | `docs/archive/SOLVER_CONTENT_MAP.md`、`D:\11\Logs\2026-10-27-Solver-宪法与内容整理.md`、`D:\11\Logs\2026-10-27-Cortico启动与连接.md` |
 | Solver 局域网交互网页 | 根入口直接代理 Coo 原 `/pet` 页面，原菜单、打字、语音输入、气泡、动作和 `/socket` 双向协议均由 Coo 保持；`/services` 只读显示健康目录，Host 浏览器已实测播放 Coo `tts.voice` 附件。LAN HTTP 不提供浏览器麦克风 API，需 HTTPS；第二设备、LAN 配对/认证仍待验收 | `tools/host-projection.mjs`、`tools/coo-audio.js`、`docs/tasks/2026-10-28-host-projection.md` |
 | Coo TTS World 接入 | OpenAI 兼容合成、`tts.voice` 与 `audio-play` 已部署；真实音色合成有记录，操作者确认 TTS 整条链路正常。此前把 Hub TTS 探针用于判断 Coo 路径的方法不适用 | `D:\11\Logs\2026-10-28-coo-tts-接入.md`；Coo `worlds.tts` 与 `worlds.audio-play` 配置 |
 | Provider 流式 PCM | blocked（已完成可行性测量） | `D:\11\Logs\2026-10-27-tts-streaming-pcm-可行性判定.md`；网关缓冲整段响应 |

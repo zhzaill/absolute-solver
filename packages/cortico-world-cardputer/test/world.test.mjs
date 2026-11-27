@@ -1,0 +1,54 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import WebSocket from 'ws';
+import definition from '../src/index.js';
+import { DeviceWorldRuntime } from 'cortico-world-absolute-solver/runtime';
+import { PROTOCOL_VERSION } from 'absolute-solver-core';
+
+test('legacy Cardputer World is a shared-runtime shell retaining its Coo contract', { timeout: 10000 }, async t => {
+  const dataDir = await mkdtemp(join(tmpdir(), 'cardputer-world-test-'));
+  const cfg = { ...definition.defaults(), bind: '127.0.0.1', port: 0, eventLogPath: '' };
+  const deliveries = [];
+  const world = definition.create({ cfg, dataDir });
+  let socket;
+  t.after(async () => {
+    socket?.terminate();
+    await world.stop();
+    await rm(dataDir, { recursive: true, force: true });
+  });
+  assert.ok(world instanceof DeviceWorldRuntime);
+  definition.preflight({ cfg });
+  await world.start({ pushEvent: async (event, options) => { deliveries.push({ event, options }); return { cursor: 1 }; } });
+  socket = new WebSocket(`ws://127.0.0.1:${world.serverPort}`);
+  const frames = [];
+  const waiters = new Set();
+  socket.on('message', raw => { frames.push(JSON.parse(raw.toString())); for (const waiter of [...waiters]) waiter(); });
+  const waitFor = predicate => new Promise((resolve, reject) => {
+    const timer = setTimeout(() => { waiters.delete(check); reject(new Error('Cardputer frame timed out')); }, 2500);
+    const check = () => { const frame = frames.find(predicate); if (frame) { clearTimeout(timer); waiters.delete(check); resolve(frame); } };
+    waiters.add(check);
+    check();
+  });
+  await once(socket, 'open');
+  socket.send(JSON.stringify({ type: 'hello', v: PROTOCOL_VERSION, deviceId: 'legacy-simulated', fw: 'regression', simulated: true }));
+  assert.equal((await waitFor(frame => frame.type === 'welcome')).server, 'cortico-world-cardputer');
+  socket.send(JSON.stringify({ type: 'message', id: 'legacy1', text: 'legacy input' }));
+  assert.equal((await waitFor(frame => frame.type === 'ack' && frame.id === 'legacy1')).cursor, 1);
+  assert.equal(deliveries.length, 1);
+  assert.equal(deliveries[0].event.type, 'cardputer.message');
+  assert.equal(deliveries[0].event.source, 'cardputer');
+  assert.equal(deliveries[0].event.senderKey, 'cardputer');
+  assert.equal(deliveries[0].options.trigger, 'interrupt');
+  const tap = world.outputTap();
+  tap.onEvent({ type: 'response.output_text.delta', delta: 'legacy reply' });
+  assert.equal((await waitFor(frame => frame.t === 'delta')).text, 'legacy reply');
+  world.onRunPhase({ state: 'thinking', round: 1, running: [] });
+  assert.equal((await waitFor(frame => frame.t === 'phase')).state, 'thinking');
+  assert.deepEqual(world.tools().map(tool => tool.name).sort(), ['cp_confirm', 'cp_devices', 'cp_notify', 'cp_speak']);
+  assert.equal(world.webUi().config[0].owner, 'world:cardputer');
+  assert.ok(world.envPromptVars()['cardputer.devices']);
+});

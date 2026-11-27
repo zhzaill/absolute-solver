@@ -19,7 +19,7 @@ node tools/host-projection.mjs
 - 协议只有一份实现；两页用 `?role=chat|figure` 声明订阅：对话页只收消息，人物页收表情与语音，且**同一时刻只有一个**人物页拿到音频（多开不回声，关掉后自动顺延）。
 - 渲染复用 Coo 图包（Cubism Core + `backends/live2d.js` + `kit/body.js`），同源、非 iframe，因此 HTTPS 下能正常出图。
 - 桌宠兼容：`/pet`、`/coo/pet`、`/socket` 原样保留。
-- 可选的桌面悬浮窗（透明/无边框/置顶/穿透）：`node tools/face-window.mjs`；**主线仍是网页**。
+- 网页是唯一主线；可选的桌面悬浮窗已移除。
 - 一键导入走 API（`POST /face/models/import-path`），前端不再有入口。
 
 ## HTTPS 为主

@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { CONFIG_GROUP, DEFAULTS, ID, LABEL } from './config.js';
+import { DeviceWorldRuntime } from './runtime.js';
 
 const ENV_PROMPT_FILE = fileURLToPath(new URL('./ENV_PROMPT.md', import.meta.url));
 const MAX_BODY_BYTES = 256 * 1024;
@@ -9,6 +10,7 @@ function text(value) {
 }
 
 function directoryUrl(cfg) {
+  if (cfg?.directoryUrl === '') return '';
   const raw = text(cfg?.directoryUrl) || DEFAULTS.directoryUrl;
   try {
     const url = new URL(raw);
@@ -58,13 +60,15 @@ function summarize(catalog) {
   };
 }
 
-export class AbsoluteSolverWorld {
+export class AbsoluteSolverWorld extends DeviceWorldRuntime {
   id = ID;
   last = { status: 'unknown', checkedAt: null, error: null, services: [] };
 
-  constructor({ cfg, secret }) {
-    this.cfg = cfg;
-    this.secret = secret || (name => name === 'SOLVER_PRESENCE_TOKEN' ? process.env.SOLVER_PRESENCE_TOKEN || '' : '');
+  constructor({ cfg = {}, secret, ...ctx } = {}, deps = {}) {
+    super(cfg, {
+      ...ctx,
+      secret: secret || (name => name === 'SOLVER_PRESENCE_TOKEN' ? process.env.SOLVER_PRESENCE_TOKEN || '' : ''),
+    }, deps, { id: ID, label: LABEL, defaults: DEFAULTS, configGroup: CONFIG_GROUP });
     this.access = { last: null };
     this.visit = { last: null };
     this.localOutput = { hidden: false, audioMuted: false, savedOnDesktop: null, savedAutoPlay: null, lastError: null };
@@ -72,7 +76,10 @@ export class AbsoluteSolverWorld {
 
   envPromptVars() {
     const projectionUrl = directoryUrl(this.cfg);
+    const deviceVars = super.envPromptVars();
     return {
+      ...deviceVars,
+      'absolute-solver.transport': deviceVars['absolute-solver.status'],
       'absolute-solver.projectionUrl': projectionUrl,
       'absolute-solver.directoryUrl': projectionUrl ? `${projectionUrl}/services` : '',
       'absolute-solver.status': this.last.status === 'online'
@@ -139,15 +146,23 @@ export class AbsoluteSolverWorld {
       description: '读取当前 Coo 所在位置、投影租约、目标 Host 在线状态和最近一次服务目录快照。',
       parameters: { type: 'object', additionalProperties: false, properties: {} },
       handler: async () => this.readEnvironment(),
-    }];
+    }, {
+      name: 'solver_restore_local_output',
+      tags: ['act'],
+      description: '重试恢复 Absolute Solver 串门前保存的本机桌宠显示与自动播放设置；不会改变投影租约。',
+      parameters: { type: 'object', additionalProperties: false, properties: {} },
+      handler: async () => this.restoreLocalOutput(),
+    }, ...super.tools()];
   }
 
   webUi() {
     const projectionUrl = directoryUrl(this.cfg);
+    const devices = super.webUi();
     return {
+      ...devices,
       label: LABEL,
       config: [CONFIG_GROUP],
-      badges: [{ label: '投影网页', value: projectionUrl || '地址无效', tone: projectionUrl ? 'on' : 'off' }],
+      badges: [{ label: '投影网页', value: projectionUrl || '未配置', tone: projectionUrl ? 'on' : 'off' }, ...devices.badges],
       links: projectionUrl ? [
         { label: '打开当前投影网页', href: projectionUrl, inheritTheme: true },
         { label: '打开服务目录', href: `${projectionUrl}/services`, inheritTheme: true },
@@ -165,15 +180,43 @@ export class AbsoluteSolverWorld {
           { name: 'absolute-solver.access', description: '最近一次许可状态与过期时间' },
           { name: 'absolute-solver.environment', description: '当前 Coo 位置、投影、音频输出和目标 Host 事实' },
         ],
-      }],
+      }, ...devices.promptDocs],
     };
   }
 
-  async start() {
-    await this.readServices();
+  async start(host) {
+    await super.start(host);
+    if (this.hasPendingLocalOutputRestore()) {
+      const restored = await this.restoreLocalOutput();
+      if (restored.pending) this.host?.log?.warn?.('Absolute Solver 启动时恢复本机输出失败，可通过 solver_restore_local_output 重试', { error: restored.lastError });
+    }
+    if (directoryUrl(this.cfg)) await this.readServices();
   }
 
-  async stop() {}
+  async stop() {
+    try {
+      await super.stop();
+    } finally {
+      if (this.hasPendingLocalOutputRestore()) {
+        const restored = await this.restoreLocalOutput();
+        if (restored.lastError) this.host?.log?.warn?.('Absolute Solver 停机时恢复本机输出失败', { error: restored.lastError });
+      }
+    }
+  }
+
+  hasPendingLocalOutputRestore() {
+    return this.localOutput.savedOnDesktop !== null || this.localOutput.savedAutoPlay !== null;
+  }
+
+  async restoreLocalOutput() {
+    if (!this.hasPendingLocalOutputRestore()) return { restored: true, pending: false, lastError: null, text: '本机输出没有待恢复的设置。' };
+    const state = await this.syncLocalOutput('local');
+    const pending = this.hasPendingLocalOutputRestore();
+    const restored = !pending && !state.lastError;
+    return restored
+      ? { restored, pending, lastError: null, text: '本机桌宠显示与自动播放设置已恢复。' }
+      : { failed: true, restored, pending, lastError: state.lastError, text: `本机输出仍待恢复：${state.lastError || '保存状态未清除'}` };
+  }
 
   async readServices() {
     const url = directoryUrl(this.cfg);
@@ -271,7 +314,10 @@ export class AbsoluteSolverWorld {
 
   async syncLocalOutput(location) {
     const desiredRemote = location === 'remote';
-    if (desiredRemote === this.localOutput.hidden && desiredRemote === this.localOutput.audioMuted && (!desiredRemote || this.localOutput.savedOnDesktop !== null)) return { ...this.localOutput };
+    const settled = desiredRemote
+      ? this.localOutput.savedOnDesktop !== null && this.localOutput.savedAutoPlay !== null
+      : this.localOutput.savedOnDesktop === null && this.localOutput.savedAutoPlay === null;
+    if (desiredRemote === this.localOutput.hidden && desiredRemote === this.localOutput.audioMuted && settled) return { ...this.localOutput };
     try {
       if (desiredRemote) {
         if (this.localOutput.savedOnDesktop === null) {

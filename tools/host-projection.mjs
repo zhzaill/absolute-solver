@@ -338,6 +338,14 @@ async function handleRequestInner(request, response) {
     });
     return;
   }
+  if ((pathname === '/host' || pathname === '/host/') && (request.method === 'GET' || request.method === 'HEAD')) {
+    if (!isLoopbackAddress(request.socket.remoteAddress)) {
+      response.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' }).end('host only');
+      return;
+    }
+    await serveFaceStatic(request, response, '/face/host.html');
+    return;
+  }
   if (pathname === '/' && (request.method === 'GET' || request.method === 'HEAD')) {
     await serveFaceStatic(request, response, '/face/');
     return;

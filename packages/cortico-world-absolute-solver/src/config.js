@@ -1,7 +1,10 @@
+import { DEVICE_CONFIG_GROUP, DEVICE_DEFAULTS } from './runtime-config.js';
+
 export const ID = 'absolute-solver';
-export const LABEL = 'Absolute Solver 服务目录';
+export const LABEL = 'Absolute Solver';
 
 export const DEFAULTS = {
+  ...DEVICE_DEFAULTS,
   enabled: false,
   directoryUrl: 'http://127.0.0.1:18111',
   requestTimeoutMs: 3000,
@@ -23,8 +26,9 @@ export const CONFIG_GROUP = {
   schema: {
     type: 'object',
     title: 'Absolute Solver',
-    description: '局域网服务目录地址与只读探测设置。',
+    description: '设备 hub 与 WebSocket 传输、服务目录和网页投影能力；监听配置修改后需重启 World。',
     properties: {
+      ...DEVICE_CONFIG_GROUP.schema.properties,
       'worlds.absolute-solver.directoryUrl': {
         type: 'string',
         title: '服务目录地址',

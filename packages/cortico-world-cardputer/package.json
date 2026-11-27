@@ -1,0 +1,47 @@
+{
+  "name": "cortico-world-cardputer",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Absolute Solver World 的 Cardputer profile 兼容壳；保留旧配置与工具入口。",
+  "license": "MIT",
+  "type": "module",
+  "main": "./src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./hub": "./src/hub.js",
+    "./protocol": "./src/protocol.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "src/*.js",
+    "src/ENV_PROMPT.md",
+    "CORE.md"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "keywords": [
+    "cortico-world",
+    "cortico",
+    "coo",
+    "cardputer",
+    "cardputer-adv",
+    "m5stack",
+    "microduck",
+    "agent"
+  ],
+  "dependencies": {
+    "absolute-solver-core": "^0.1.0",
+    "cortico-world-absolute-solver": "^0.4.0"
+  },
+  "cortico": {
+    "kind": "world",
+    "api": 6,
+    "displayName": "Cardputer 掌机（草稿）",
+    "tags": [
+      "cardputer",
+      "agent",
+      "m5stack"
+    ]
+  }
+}

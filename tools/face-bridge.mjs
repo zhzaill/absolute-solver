@@ -136,6 +136,23 @@ export function createFaceBridge({
     return audioOwner;
   }
 
+  // Host-triggered page switch: every open projection follows the instruction
+  // (e.g. a phone already on "/" jumps to "/figure" with no app installed).
+  // Kept briefly so a device whose connection dropped (screen off) still lands
+  // on the requested page when it reconnects.
+  const NAV_TTL_MS = 120_000;
+  let navDirective = null;
+
+  function broadcastNav(to) {
+    navDirective = { to, at: Date.now() };
+    const payload = `event: nav\ndata: ${JSON.stringify({ to })}\n\n`;
+    let sent = 0;
+    for (const client of clients.keys()) {
+      try { client.write(payload); sent += 1; } catch { drop(client); }
+    }
+    return sent;
+  }
+
   function publish(event) {
     ring.push(event);
     while (ring.length > RING) ring.shift();
@@ -243,6 +260,9 @@ export function createFaceBridge({
       }
     }
     response.write(`event: hello\ndata: ${JSON.stringify({ at: new Date().toISOString(), pet: Boolean(cooReady) })}\n\n`);
+    if (navDirective && Date.now() - navDirective.at < NAV_TTL_MS) {
+      response.write(`event: nav\ndata: ${JSON.stringify({ to: navDirective.to })}\n\n`);
+    }
     const heartbeat = setInterval(() => { try { response.write(':\n\n'); } catch { /* ignore */ } }, 15000);
     heartbeat.unref?.();
     const cleanup = () => { clearInterval(heartbeat); drop(response); };
@@ -345,6 +365,20 @@ export function createFaceBridge({
       if (!text) { sendJson(response, 400, { error: 'empty text' }); return true; }
       const result = await say(text);
       sendJson(response, result.ok ? 202 : 503, result);
+      return true;
+    }
+
+    if (pathname === '/face/open' && request.method === 'POST') {
+      const remote = request.socket.remoteAddress;
+      if (!(remote === '::1' || remote?.startsWith('127.') || remote?.startsWith('::ffff:127.'))) {
+        sendJson(response, 403, { error: 'host only' });
+        return true;
+      }
+      let body;
+      try { body = JSON.parse((await readAll(request, 4096)).toString('utf8') || '{}'); } catch { sendJson(response, 400, { error: 'invalid json' }); return true; }
+      const to = String(body?.to || '/figure');
+      if (to !== '/figure' && to !== '/') { sendJson(response, 400, { error: 'unknown target' }); return true; }
+      sendJson(response, 200, { ok: true, to, clients: broadcastNav(to) });
       return true;
     }
 

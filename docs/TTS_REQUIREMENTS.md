@@ -11,12 +11,12 @@
 | 内容 | 固定位置 | 规则 |
 |---|---|---|
 | TTS 要求手册 | `D:\11\Projects\Absolute Solver\docs\TTS_REQUIREMENTS.md` | 本文是 TTS 要求的唯一主文档 |
-| 需求总目录 | `D:\11\Projects\Absolute Solver\docs\REQUIREMENTS_INDEX.md` | 各领域要求、优先级和完成状态的入口 |
+| 需求总目录 | `D:\11\Projects\Absolute Solver\docs\archive\REQUIREMENTS_INDEX.md` | 历史需求索引；现行架构以 `docs/ARCHITECTURE.md` 为准 |
 | 项目推进规程 | `D:\11\Projects\Absolute Solver\docs\PROJECT_EXECUTION_METHOD.md` | 任务回收、排序、验收和归档流程 |
 | WebSocket/音频协议 | `D:\11\Projects\Absolute Solver\docs\protocol.md` | 协议字段、媒体帧和 active Body 规则以此为准 |
 | 未采纳协议设计稿 | `D:\11\Projects\Absolute Solver\docs\WIRE_PROTOCOL_V2.md` | 仅作历史参考；运行规范以 `protocol.md`、`src/wire.rs` 和 schema 为准 |
 | gRPC 迁移条件 | `D:\11\Projects\Absolute Solver\docs\GRPC_MIGRATION_TRIGGERS.md` | 只记录触发条件和迁移决策，不代表已经迁移 |
-| 项目运行基线 | `D:\11\Projects\Absolute Solver\docs\PROJECT_LANDSCAPE.md` | 记录快照，必须标注日期，不作为实时监控 |
+| 项目运行基线 | `D:\11\Projects\Absolute Solver\docs\archive\PROJECT_LANDSCAPE.md` | 历史快照，只作证据参考 |
 | 运行验收和故障报告 | `D:\11\Logs\` | 文件名必须是 `YYYY-MM-DD-<component>-<topic>.md`；报告必须记录实际命令、结果、限制和证据路径 |
 | TTS 诊断音频 | `D:\11\Logs\tts\` | 只有验收命令显式设置 `SOLVER_OUTPUT_WAV` 才允许写入；文件名必须带日期或回合标识 |
 | TTS Body trace | `D:\11\Logs\tts\` 或 `D:\11\Logs\asr\` | 只能记录元数据、时长、字节数和播放结果，不得写入完整 PCM/Base64 |

@@ -1,24 +1,41 @@
 {
   "name": "cortico-world-absolute-solver",
-  "version": "0.3.1",
-  "description": "在局域网打开 Coo 原版桌宠网页，查看服务状态并申请一次性 TTS/ASR 访问许可。",
+  "version": "0.4.0",
+  "description": "Coo 的 Absolute Solver World：持有设备 hub 与传输，以 profile 复用协议、审批和回执，并提供服务目录与网页投影工具。",
   "license": "MIT",
   "repository": {
     "type": "git",
     "url": "https://github.com/zhzaill/absolute-solver.git",
     "directory": "packages/cortico-world-absolute-solver"
   },
+  "homepage": "https://github.com/zhzaill/absolute-solver/tree/main/packages/cortico-world-absolute-solver#readme",
+  "bugs": { "url": "https://github.com/zhzaill/absolute-solver/issues" },
   "keywords": ["cortico-world", "cortico", "absolute-solver", "lan", "service-directory"],
   "engines": { "node": ">=22" },
   "type": "module",
   "main": "./src/index.js",
-  "exports": { ".": "./src/index.js" },
+  "exports": {
+    ".": "./src/index.js",
+    "./runtime": "./src/runtime.js",
+    "./runtime-config": "./src/runtime-config.js",
+    "./profiles": "./src/profiles/index.js",
+    "./profiles/cardputer": "./src/profiles/cardputer.js",
+    "./profiles/web": "./src/profiles/web.js",
+    "./asr": "./src/asr.js",
+    "./tts": "./src/tts.js",
+    "./endpoint": "./src/endpoint.js",
+    "./package.json": "./package.json"
+  },
   "files": ["src", "README.md"],
-  "scripts": { "test": "node --test test/world.test.mjs" },
+  "scripts": { "test": "node --test test/*.test.mjs" },
+  "dependencies": {
+    "absolute-solver-core": "^0.1.0",
+    "ws": "^8.18.0"
+  },
   "publishConfig": { "access": "public" },
   "cortico": {
     "kind": "world",
     "api": 6,
-    "displayName": "Absolute Solver 服务目录"
+    "displayName": "Absolute Solver"
   }
 }

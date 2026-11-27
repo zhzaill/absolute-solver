@@ -1,24 +1,38 @@
 # cortico-world-absolute-solver
 
-给 Cortico/Coo 加一个局域网入口：复用 Coo 原版“大肥鱼”桌宠页面、读取服务状态，并在目标 Host 本地确认后让 Coo 短时串门。
+给 Cortico/Coo 安装的 Absolute Solver World。它持有设备 hub 与 WebSocket 传输，用 profile 接入 Cardputer 等终端，复用 `absolute-solver-core` 的协议、会话、审批与回执机制；服务目录、Coo 原版“大肥鱼”桌宠投影和短时串门是它的工具与网页能力。
 
-这个 World 不重画桌宠，不另做聊天框，也不替换 Coo 的 Persona。打开链接后看到的是 Coo 原版“大肥鱼”桌宠页面；对话、动作、TTS 和播放仍由 Coo 自己处理。
+World 不拥有 Persona 或推理循环。网页链接继续打开 Coo 原版“大肥鱼”桌宠；设备输出通过宿主 `outputTap/onRunPhase` 接线回到发起设备。
+
+```text
+cortico-world-absolute-solver
+  ├─ definition / preflight / create
+  ├─ start/stop + hub + WebSocket
+  ├─ pushEvent / outputTap / onRunPhase
+  ├─ tools / webUi / config / facts
+  ├─ profiles/cardputer、profiles/web
+  └─ absolute-solver-core
+```
 
 ## 安装
 
-在 Cortico/Coo 的扩展市场搜索 `cortico-world-absolute-solver`，或在扩展目录执行：
+包依赖按独立公开 core 的推荐方案准备：`absolute-solver-core@^0.1.0` 与 `ws`，不含 sibling `file:` 路径。本轮未发布 registry；正式发布相应 core 和 World 后，在 Cortico/Coo 扩展目录执行：
 
 ```powershell
 pnpm add cortico-world-absolute-solver
 ```
 
-安装后启用 `worlds.absolute-solver`，只需要填一个投影入口：
+安装后启用 `worlds.absolute-solver`。以下例子使用 Cardputer profile；token 必须替换为设备共享值，非回环监听不能留空：
 
 ```json
 {
   "worlds": {
     "absolute-solver": {
       "enabled": true,
+      "profile": "cardputer",
+      "bind": "0.0.0.0",
+      "port": 7789,
+      "token": "REPLACE_WITH_DEVICE_TOKEN",
       "directoryUrl": "http://192.168.1.178:18111",
       "projectionHubUrl": "http://192.168.1.166:18100",
       "projectionTargetHostId": "solver-server",
@@ -30,6 +44,10 @@ pnpm add cortico-world-absolute-solver
 
 把地址换成运行 `tools/host-projection.mjs` 的那台电脑的局域网地址。不要填 `127.0.0.1`，手机或另一台电脑看不到它。
 
+默认监听 `127.0.0.1:7789`，默认 profile 为 `web`，要求 hello 显式声明 `deviceKind`，省略 `caps` 时仅具备 `text`。Cardputer profile 保留旧固件的 welcome 名、缺省 kind/caps 与 sender key；它复用同一 hub 与传输。旧 `cortico-world-cardputer` 只是兼容壳，旧 `worlds.cardputer.*` 与 `cp_*` 保留，迁移后不要同时启用两个监听相同端口的入口。MicroDuck/xuegeros 的 robotd/KISS 安全层仍可由各自独立 World 承担；此轮未实现这些驱动。
+
+目录与投影配置可选；`directoryUrl: ""` 禁用启动目录预读，不影响设备链路。网页投影服务仍由外部工具启动，不随本 World 自动启动。
+
 ## 使用
 
 启用后，Cortico 会看到服务目录、访问许可和投影工具：
@@ -40,7 +58,9 @@ pnpm add cortico-world-absolute-solver
 - `solver_environment`：读取当前 `local/remote` 位置、Host 在线状态、底部显示和声音输出事实。
 - `solver_return_visit`：结束租约并请求回到本机。
 
-声音走 Coo 原版链路：`tts` 生成 `tts.voice`，`audio-play` 在运行 Coo 的本机扬声器播放；这个 World 不拿密钥、不转发音频，也不复制 TTS。
+设备工具为 `solver_devices`、`solver_notify`、`solver_confirm`、`solver_speak`。输入通过 `absolute-solver.message` 与 `host.pushEvent` 入队；通知/语音等待设备回执，动作审批返回 digest/nonce，执行端必须在副作用前消费许可。没有设备或回执时明确失败，不把发送成功当作显示或播放成功。事实日志和审批文件使用 Coo 提供的 World dataDir。
+
+网页投影声音继续走 Coo 原版 `tts → tts.voice → audio-play` 链路。设备 profile 的可选 ASR/TTS 服务适配由本 World 持有，通过 secret 名称取凭据并转发 PCM；工具结果和状态不返回密钥。
 
 ## 启动投影网页
 
@@ -66,7 +86,7 @@ http://这台电脑的局域网地址:18111/
 
 `solver_request_visit` 只提出固定的 `coo-pet`、屏幕底部、远端声音请求，不接受 URL、命令或浏览器参数。服务器 Host 打开的是 Coo 原生 `/pet`，不启动第二个 Coo。Cortico 读取 `solver_environment` 后才知道当前是否在 `192.168.1.166`；Host-online 事实不会自动替 Persona 决定。
 
-串门期间 World 调用 Cortico 原生 WebUI 隐藏本机桌宠，并临时关闭本机 `audio-play` 的自动播放，保存原设置；返回、过期、撤销或断线后恢复。若本机控制接口不可用，环境结果会包含 `local_output.lastError`，不会伪报隐藏或静音成功。
+串门期间 World 调用 Cortico 原生 WebUI 隐藏本机桌宠，并临时关闭本机 `audio-play` 的自动播放，保存原设置；返回、过期、撤销或断线后根据读取到的环境恢复。停用 World 时也尝试恢复，包括远端设置中途失败的情况。若本机控制接口不可用，环境结果会包含 `local_output.lastError`，不会伪报隐藏、静音或恢复成功。
 
 ## 不工作时先看三件事
 
@@ -74,6 +94,8 @@ http://这台电脑的局域网地址:18111/
 2. `http://服务器地址:18080/healthz` 是否返回 `"ok":true`。
 3. Cortico 的 World 状态里，`tts` 是否 online、`audio-play` 是否显示“本机扬声器”。
 
+如果停用时本机显示或自动播放设置未能恢复，World 会保留待恢复状态；下次启动会自动重试，也可以调用 `solver_restore_local_output` 主动重试。恢复失败时工具会返回错误和待恢复状态，不会清除保存值。
+
 ## 版本与证据
 
-当前包版本为 `0.3.1`。它复用 Coo 原版桌宠运行时，不复制 renderer、Persona 或聊天界面。项目状态与验收证据见 Absolute Solver 仓库的 `docs/ABSOLUTE_SOLVER_CURRENT_STATE.md` 和 `D:\11\Logs`。
+工作区包版本为 `0.4.0`，不代表本轮改动已发布。`npm run test:pack` 在仓库外安装 core、锁定版本 ws 和 World 的归档，按默认 definition/create/start 和真实本机 WebSocket 验证 `hello → message → delta → confirm → receipt → stop`。这是组合归档的模拟验收，不证明 registry 可用、真实 Coo UI 安装或 Cardputer 真机 L2。项目当前架构与证据见 `docs/ARCHITECTURE.md`、`docs/tasks/` 和 `D:\11\Logs`。

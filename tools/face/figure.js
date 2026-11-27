@@ -6,7 +6,7 @@ import { createFaceClient } from './face-client.js';
 
 const stage = document.getElementById('stage');
 
-// Desktop-pet host (tools/face-window): the whole body becomes the drag handle,
+// Drag anywhere: the whole body is a drag handle in desktop/embedded hosts.
 // and Esc closes the window. No visible controls either way.
 if (navigator.userAgent.includes('Electron')) {
   document.body.classList.add('electron');
@@ -48,6 +48,10 @@ createFaceClient({
   },
   onCue: (data) => {
     if (data.kind === 'expression' && data.id) globalThis.__faceRenderer?.do(data.id);
+  },
+  onNavigate: (data) => {
+    const here = location.pathname.replace(/\/+$/, '') || '/';
+    if (data.to && data.to !== here) location.assign(data.to);
   },
 }).connect({ role: 'figure' });
 

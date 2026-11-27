@@ -26,6 +26,9 @@ const client = createFaceClient({
   onTranscript: (data) => {
     if (data.failed) setHint(`没听清：${data.text || data.message || '转写失败'}`);
   },
+  onNavigate: (data) => {
+    if (data.to && data.to !== location.pathname) location.assign(data.to);
+  },
 });
 
 const recorder = client.createRecorder({

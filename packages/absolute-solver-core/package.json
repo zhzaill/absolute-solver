@@ -1,0 +1,34 @@
+{
+  "name": "absolute-solver-core",
+  "version": "0.1.0",
+  "description": "Portable device contracts, sessions, approvals and receipts for Absolute Solver consumers.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/zhzaill/absolute-solver.git",
+    "directory": "packages/absolute-solver-core"
+  },
+  "homepage": "https://github.com/zhzaill/absolute-solver/tree/main/packages/absolute-solver-core#readme",
+  "bugs": { "url": "https://github.com/zhzaill/absolute-solver/issues" },
+  "publishConfig": { "access": "public" },
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "main": "./src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./protocol": "./src/protocol.js",
+    "./session": "./src/session.js",
+    "./approvals": "./src/approvals.js",
+    "./action": "./src/action.js",
+    "./audio": "./src/audio.js",
+    "./hub": "./src/hub.js",
+    "./harness": "./harness/conformance.mjs",
+    "./package.json": "./package.json"
+  },
+  "files": ["src", "bin", "harness", "test", "README.md", "AGENTS.md"],
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "demo": "node bin/demo.mjs",
+    "doctor": "node bin/doctor.mjs"
+  }
+}
