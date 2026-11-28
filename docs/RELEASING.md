@@ -1,6 +1,6 @@
 # 发布与弃用
 
-状态：2026-11-28 完成首次发布；`absolute-solver-core@0.1.0` 与 `cortico-world-absolute-solver@0.4.0` 已发布，`cortico-world-camera` 与 `cortico-world-absolute-solver@0.3.1` 已弃用。`cortico-world-absolute-solver@0.4.1` 修复 Coo WebUI Cookie，代码与验收已完成，尚未发布。本文只记录已确认的包状态和可复现步骤。
+状态：2026-11-28 完成发布；`absolute-solver-core@0.1.0` 已发布，`cortico-world-absolute-solver` 已发布 `0.4.0` 与 `0.4.1`（`0.4.1` 为当前 latest，修复 Coo WebUI Cookie），`cortico-world-camera` 与 `cortico-world-absolute-solver@0.3.1` 已弃用。本文只记录已确认的包状态和可复现步骤。
 
 ## 包与顺序
 
@@ -9,7 +9,7 @@
 | 包 | 当前 registry 状态 | 角色 |
 |---|---|---|
 | `absolute-solver-core` | 已发布 `0.1.0`（latest `0.1.0`） | 基座引擎：协议、会话、审批、回执 |
-| `cortico-world-absolute-solver` | 已发布 `0.4.0`（latest `0.4.0`）；`0.4.1` 待发布；`0.3.1` 已弃用 | 产品 World：hub、WebSocket、profile、目录与投影 |
+| `cortico-world-absolute-solver` | 已发布 `0.4.1`（latest `0.4.1`）；`0.3.1` 已弃用 | 产品 World：hub、WebSocket、profile、目录与投影 |
 | `cortico-world-cardputer` | `private`，不发布 | 兼容壳，依赖 World `^0.4.1` |
 | `cortico-world-xuegeros` | 已有 `0.3.7` | 保留，不动 |
 | `cortico-world-camera` | 已有 `0.2.0`，整包已弃用 | 眼睛 World，指向 `cortico-world-xuegeros` |
@@ -82,7 +82,7 @@ npm run test:pack
 - 新配置 `worlds.absolute-solver.corticoWebUiPasswordSecret`，默认 secret 名 `COO_WEBUI_PASSWORD`。
 - 密码为空时直接访问；有密码时调用 `/api/auth/login` 换 Cookie，401 时重登一次。
 - 密码错误必须失败，不能当作“无需登录”。
-- 发布前验收：`npm test` 60/60；`npm run test:pack`。发布命令：
+- 发布前验收：`npm test` 60/60；`npm run test:pack` 退出码 0。发布已完成，命令与回读：
 
 ```sh
 cd packages/cortico-world-absolute-solver
@@ -90,7 +90,9 @@ npm publish
 npm view cortico-world-absolute-solver version dist-tags
 ```
 
-发布后把本文件、根 README、World README 和任务卡的 `0.4.1` 从“待发布”改成实际状态。
+当前 registry：`version 0.4.1`，`dist-tags.latest 0.4.1`；tarball 16 个文件、25.7 kB。仓库外安装解析为 World `0.4.1` + core `0.1.0` + `ws`，导入默认 definition 仍为 `absolute-solver` 的 11 个工具。
+
+说明：账户 2FA 为 auth-and-writes，发布需 web-auth 确认。非 TTY（含本次会话的子进程控制台）只能拿到 `EOTP` 或无法交互；可用路径是发布者自己在可见终端执行 `npm publish` 并确认浏览器授权页，或提供 6 位 OTP 交给 `--otp` 使用。
 
 ## 执行记录（2026-11-28）
 
@@ -101,6 +103,7 @@ npm view cortico-world-absolute-solver version dist-tags
 - `npm deprecate cortico-world-absolute-solver@0.3.1`：成功，回读文案为 “Superseded by 0.4.0: World now owns device hub and transport. Install ^0.4.0.”；`cortico-world-xuegeros` 未改动。
 - 仓库外安装（`%TEMP%\solver-install`）：`npm install cortico-world-absolute-solver` 安装 3 个包（World `0.4.0`、core `0.1.0`、`ws 8.23.0`），导入默认 definition 输出 `absolute-solver 11`（11 个工具），退出码 0。
 - 发布后本地复验：`npm test` 55/55；`npm run test:pack` 退出码 0（core 9 个公开导出、归档内 30/30、demo、doctor、World 五步链路全部通过，证据仍标 `simulated: true`、`physicalAcceptance: not_run`）。
+- `0.4.1` 补丁：修复 Coo WebUI 启用密码时的 401（`cortico_session` Cookie 与 `{ args }` 信封）。`npm test` 60/60、`npm run test:pack` 通过后，由发布者在可见终端执行 `npm publish` 完成 web-auth；回读 World `0.4.1` 为 latest，tarball 16 文件。仓库外 `npm install`（`%TEMP%\solver-install-041`）得到 World `0.4.1`、core `0.1.0`、`ws 8.23.1`，导入仍为 11 个工具。
 
 ## 回滚
 

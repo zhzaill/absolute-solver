@@ -55,3 +55,13 @@
 - 仓库外安装验证：在 `%TEMP%\solver-install` 空目录 `npm init -y` + `npm install cortico-world-absolute-solver`，安装 3 个包（World `0.4.0`、core `0.1.0`、`ws 8.23.0`），`node -e "import('cortico-world-absolute-solver')..."` 输出 `absolute-solver 11`，退出码 0，不依赖仓库路径或 `127.0.0.1`。
 - 发布后本地复验：`npm test` 55/55；`npm run test:pack` 退出码 0，core 9 个公开导出、归档内 30/30、demo、doctor 与 World 五步链路（hello/message/delta/confirm/receipt）全部 PASS。
 - 证据边界：上述为 registry 回读与仓库外安装事实；归档与设备链路证据仍为 `simulated: true`、`physical: false`、`physicalAcceptance: not_run`。真实 Coo 安装界面、Cardputer 真机 10/10、远端 CI 未运行，不在本轮范围。
+
+## 2026-11-28 补丁 0.4.1：Coo WebUI Cookie
+
+- 变更：本机 Coo WebUI 启用访问密码时，World 原先不带 `cortico_session` Cookie、panel 请求体也不是 `{ args }` 信封，导致 `solver_request_visit` 串门与 `audio-play` 调整返回 401。`0.4.1` 新增配置 `worlds.absolute-solver.corticoWebUiPasswordSecret`（默认 secret 名 `COO_WEBUI_PASSWORD`），调用 `/api/auth/login` 换 Cookie、401 重登一次，密码为空时照旧直连；密码错误按失败处理，不伪装成“无需登录”。
+- 版本联动：World `0.4.1`、Cardputer 兼容壳依赖 `^0.4.1`、根 `package-lock.json` 同步；core 未改动，不重发。
+- 验收：`npm test` 60/60（新增 5 项 WebUI 会话用例）；`npm run test:pack` 退出码 0，core 9 个导出、归档内 30/30、demo、doctor 与五步链路 PASS。
+- 发布过程：发布后约 12 小时，本机 `~/.npmrc` 里的 token 失效（`npm whoami` E401），重新 `npm login` 后恢复；账户 2FA 为 auth-and-writes，本会话的子进程控制台在非交互桌面（`MainWindowHandle = 0`），无法在窗口里完成 web-auth，最终由发布者在可见终端执行 `npm publish` 并确认浏览器授权。
+- registry 回读：`cortico-world-absolute-solver` latest `0.4.1`，tarball 16 文件、25.7 kB，依赖 `absolute-solver-core@^0.1.0` 与 `ws@^8.18.0`；`0.3.1` 仍为弃用。
+- 仓库外安装：`%TEMP%\solver-install-041` 空目录 `npm install cortico-world-absolute-solver`，得到 World `0.4.1`、core `0.1.0`、`ws 8.23.1`；导入默认 definition 输出 `absolute-solver 11`，退出码 0。
+- 证据边界：仍为 registry 回读与组合归档模拟验收；真实 Coo 安装界面、Cardputer 真机 10/10、远端 CI 未运行。

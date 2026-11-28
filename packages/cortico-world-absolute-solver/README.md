@@ -16,13 +16,13 @@ cortico-world-absolute-solver
 
 ## 安装
 
-包依赖 `absolute-solver-core@^0.1.0` 与 `ws`，不含 sibling `file:` 路径。`0.4.0` 与 core `0.1.0` 已发布到 npm registry；在 Cortico/Coo 扩展目录执行：
+包依赖 `absolute-solver-core@^0.1.0` 与 `ws`，不含 sibling `file:` 路径。`0.4.1` 与 core `0.1.0` 已发布到 npm registry；在 Cortico/Coo 扩展目录执行：
 
 ```powershell
-pnpm add cortico-world-absolute-solver@0.4.0
+pnpm add cortico-world-absolute-solver@0.4.1
 ```
 
-registry 安装已在仓库外空目录验证：`npm install` 解析出 `cortico-world-absolute-solver@0.4.0`、`absolute-solver-core@0.1.0` 与 `ws`，导入默认 definition 得到 `absolute-solver` 的 11 个工具。该验证只证明包可安装、可导入，不替代 Coo 安装界面与真机验收。旧版 `0.3.1` 已弃用，升级到 `^0.4.0`。
+registry 安装已在仓库外空目录验证：`npm install` 解析出 `cortico-world-absolute-solver@0.4.1`、`absolute-solver-core@0.1.0` 与 `ws`，导入默认 definition 得到 `absolute-solver` 的 11 个工具。该验证只证明包可安装、可导入，不替代 Coo 安装界面与真机验收。旧版 `0.3.1` 已弃用，升级到 `^0.4.1`。
 
 安装后启用 `worlds.absolute-solver`。以下例子使用 Cardputer profile；token 必须替换为设备共享值，非回环监听不能留空：
 
@@ -49,6 +49,8 @@ registry 安装已在仓库外空目录验证：`npm install` 解析出 `cortico
 默认监听 `127.0.0.1:7789`，默认 profile 为 `web`，要求 hello 显式声明 `deviceKind`，省略 `caps` 时仅具备 `text`。Cardputer profile 保留旧固件的 welcome 名、缺省 kind/caps 与 sender key；它复用同一 hub 与传输。旧 `cortico-world-cardputer` 只是兼容壳，旧 `worlds.cardputer.*` 与 `cp_*` 保留，迁移后不要同时启用两个监听相同端口的入口。MicroDuck/xuegeros 的 robotd/KISS 安全层仍可由各自独立 World 承担；此轮未实现这些驱动。
 
 目录与投影配置可选；`directoryUrl: ""` 禁用启动目录预读，不影响设备链路。网页投影服务仍由外部工具启动，不随本 World 自动启动。
+
+本机 Coo WebUI 若启用了访问密码，`0.4.1` 起可设置 `worlds.absolute-solver.corticoWebUiPasswordSecret` 指向 secret 名（默认 `COO_WEBUI_PASSWORD`），由 World 登录换取 `cortico_session` Cookie 后再调用隐藏桌宠与 `audio-play` 接口；密码只从 secret 读取，不写进配置，密码错误按失败返回。
 
 ## 使用
 
@@ -100,4 +102,4 @@ http://这台电脑的局域网地址:18111/
 
 ## 版本与证据
 
-工作区包版本为 `0.4.0`，不代表本轮改动已发布。`npm run test:pack` 在仓库外安装 core、锁定版本 ws 和 World 的归档，按默认 definition/create/start 和真实本机 WebSocket 验证 `hello → message → delta → confirm → receipt → stop`。这是组合归档的模拟验收，不证明 registry 可用、真实 Coo UI 安装或 Cardputer 真机 L2。项目当前架构与证据见 `docs/ARCHITECTURE.md`、`docs/tasks/` 和 `D:\11\Logs`。
+工作区包版本为 `0.4.1`，registry latest 同为 `0.4.1`（Coo WebUI Cookie 修复）。`npm run test:pack` 在仓库外安装 core、锁定版本 ws 和 World 的归档，按默认 definition/create/start 和真实本机 WebSocket 验证 `hello → message → delta → confirm → receipt → stop`。这是组合归档的模拟验收，不证明真实 Coo UI 安装或 Cardputer 真机 L2。项目当前架构与证据见 `docs/ARCHITECTURE.md`、`docs/tasks/` 和 `D:\11\Logs`。

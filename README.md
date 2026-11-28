@@ -43,7 +43,7 @@ npm run test:pack
 
 `npm run test:pack` 保留 core 的公开导出、包内测试、演示和自检，并把 **World 归档安装到仓库外**，经默认 `definition → preflight → create → start` 和真实回环 WebSocket 验证五步链路。测试在隔离项目中供应 core、锁定版本 ws 和 World 的归档，验证组合产物；它不证明 registry 安装或真实 Coo UI 安装（registry 安装由单独的仓库外 `npm install` 验证，见下文）。
 
-发布状态（2026-11-28）：`absolute-solver-core@0.1.0` 与 `cortico-world-absolute-solver@0.4.0` 已发布，两者 latest 分别为 `0.1.0`、`0.4.0`；World 的依赖 `absolute-solver-core@^0.1.0` 可在 registry 解析。`cortico-world-camera`（眼睛 World）已整体弃用并指向 `cortico-world-xuegeros`；`cortico-world-absolute-solver@0.3.1` 已弃用并提示升级到 `^0.4.0`；`cortico-world-xuegeros@0.3.7` 保留不动。仓库外空目录安装 `cortico-world-absolute-solver` 得到 core `0.1.0`、`ws` 与 11 个工具。发布顺序、弃用命令、token 规则、仓库外验证与回滚方式见 [`docs/RELEASING.md`](docs/RELEASING.md)。
+发布状态（2026-11-28）：`absolute-solver-core@0.1.0` 已发布；`cortico-world-absolute-solver` 已发布 `0.4.0` 与补丁 `0.4.1`，当前 latest 为 `0.4.1`，World 的依赖 `absolute-solver-core@^0.1.0` 可在 registry 解析。`0.4.1` 修复本机 Coo WebUI 启用访问密码时的 401：新增 `worlds.absolute-solver.corticoWebUiPasswordSecret`（默认 secret 名 `COO_WEBUI_PASSWORD`），登录换 `cortico_session` Cookie，并补上 panel 请求的 `{ args }` 信封。`cortico-world-camera`（眼睛 World）已整体弃用并指向 `cortico-world-xuegeros`；`cortico-world-absolute-solver@0.3.1` 已弃用并提示升级到 `^0.4.1`；`cortico-world-xuegeros@0.3.7` 保留不动。仓库外空目录安装 `cortico-world-absolute-solver` 得到 core `0.1.0`、`ws` 与 11 个工具。发布顺序、弃用命令、token 规则、仓库外验证与回滚方式见 [`docs/RELEASING.md`](docs/RELEASING.md)。
 
 演示走完 `hello → message → delta → confirm → receipt` 并打印回执。假设备证据必须标为 `simulated`；通过自检和 mock 不能替代 Cardputer 真机 L2 验收。
 
