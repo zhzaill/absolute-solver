@@ -1,6 +1,6 @@
 {
   "name": "cortico-world-absolute-solver",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Coo 的 Absolute Solver World：持有设备 hub 与传输，以 profile 复用协议、审批和回执，并提供服务目录与网页投影工具。",
   "license": "MIT",
   "repository": {

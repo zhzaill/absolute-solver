@@ -117,7 +117,7 @@ test('visit tools request the fixed projection and expose structured current env
     throw new Error(`unexpected ${url}`);
   };
   try {
-    const world = new AbsoluteSolverWorld({ cfg: { projectionHubUrl: 'http://hub', projectionTargetHostId: 'server', projectionSourceInstance: 'coo-local', projectionTokenSecret: 'TOKEN' }, secret: () => 'secret' });
+    const world = new AbsoluteSolverWorld({ cfg: { projectionHubUrl: 'http://hub', projectionTargetHostId: 'server', projectionSourceInstance: 'coo-local', projectionTokenSecret: 'TOKEN' }, secret: name => name === 'TOKEN' ? 'secret' : '' });
     const tools = world.tools();
     const requested = await tools.find(tool => tool.name === 'solver_request_visit').handler({ purpose: '用户要求串门' });
     assert.equal(requested.status, 'requesting');

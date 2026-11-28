@@ -18,6 +18,7 @@ export const DEFAULTS = {
   projectionSourceInstance: 'coo-local',
   projectionTokenSecret: 'SOLVER_PRESENCE_TOKEN',
   corticoWebUiUrl: 'http://127.0.0.1:17788',
+  corticoWebUiPasswordSecret: 'COO_WEBUI_PASSWORD',
 };
 
 export const CONFIG_GROUP = {
@@ -54,6 +55,7 @@ export const CONFIG_GROUP = {
       'worlds.absolute-solver.projectionSourceInstance': { type: 'string', title: 'Coo 实例标识', description: '用于关联本机 Coo 与投影状态的稳定标识。', 'x-hot': true },
       'worlds.absolute-solver.projectionTokenSecret': { type: 'string', title: '投影许可密钥名称', description: '从 Cortico secret 读取的 Hub 许可密钥名称。', 'x-hot': true },
       'worlds.absolute-solver.corticoWebUiUrl': { type: 'string', title: '本机 Cortico 控制地址', description: '用于调用 Coo 原生隐藏/恢复和本机音频播放策略的 loopback WebUI 地址。', format: 'uri', 'x-hot': true },
+      'worlds.absolute-solver.corticoWebUiPasswordSecret': { type: 'string', title: '本机 WebUI 密码密钥名称', description: 'Coo 设置了 WebUI 访问密码时，从此 secret 读取密码并登录换取 cortico_session Cookie；留空表示 WebUI 未启用密码。不要把密码写在配置里。', 'x-hot': true },
     },
   },
 };

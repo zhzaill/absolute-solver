@@ -1,6 +1,6 @@
 # 发布与弃用
 
-状态：2026-11-28 完成首次发布；`absolute-solver-core@0.1.0` 与 `cortico-world-absolute-solver@0.4.0` 已发布，`cortico-world-camera` 与 `cortico-world-absolute-solver@0.3.1` 已弃用。本文只记录已确认的包状态和可复现步骤。
+状态：2026-11-28 完成首次发布；`absolute-solver-core@0.1.0` 与 `cortico-world-absolute-solver@0.4.0` 已发布，`cortico-world-camera` 与 `cortico-world-absolute-solver@0.3.1` 已弃用。`cortico-world-absolute-solver@0.4.1` 修复 Coo WebUI Cookie，代码与验收已完成，尚未发布。本文只记录已确认的包状态和可复现步骤。
 
 ## 包与顺序
 
@@ -9,8 +9,8 @@
 | 包 | 当前 registry 状态 | 角色 |
 |---|---|---|
 | `absolute-solver-core` | 已发布 `0.1.0`（latest `0.1.0`） | 基座引擎：协议、会话、审批、回执 |
-| `cortico-world-absolute-solver` | 已发布 `0.4.0`（latest `0.4.0`）；`0.3.1` 已弃用 | 产品 World：hub、WebSocket、profile、目录与投影 |
-| `cortico-world-cardputer` | `private`，不发布 | 兼容壳，依赖 World `^0.4.0` |
+| `cortico-world-absolute-solver` | 已发布 `0.4.0`（latest `0.4.0`）；`0.4.1` 待发布；`0.3.1` 已弃用 | 产品 World：hub、WebSocket、profile、目录与投影 |
+| `cortico-world-cardputer` | `private`，不发布 | 兼容壳，依赖 World `^0.4.1` |
 | `cortico-world-xuegeros` | 已有 `0.3.7` | 保留，不动 |
 | `cortico-world-camera` | 已有 `0.2.0`，整包已弃用 | 眼睛 World，指向 `cortico-world-xuegeros` |
 
@@ -74,6 +74,23 @@ npm run test:pack
 - 更新根 `README.md` 的发布状态和 `docs/tasks/2026-11-27-world-product-boundary.md`。
 - 更新 GitHub 仓库描述；卡片式旧描述“Server-authoritative multi-body voice runtime with protocol v1”已不代表当前形态。
 - 记录 `npm view` 输出、仓库外安装结果和 Coo 安装结果；没有实际宿主截图或回执时，不写成 accepted。
+
+## 0.4.1 · Coo WebUI Cookie
+
+`0.4.1` 修复本机 Coo WebUI 访问密码启用时的 401：World 原先不带 `cortico_session` Cookie，且 panel 请求体未使用 `{ args }` 信封。
+
+- 新配置 `worlds.absolute-solver.corticoWebUiPasswordSecret`，默认 secret 名 `COO_WEBUI_PASSWORD`。
+- 密码为空时直接访问；有密码时调用 `/api/auth/login` 换 Cookie，401 时重登一次。
+- 密码错误必须失败，不能当作“无需登录”。
+- 发布前验收：`npm test` 60/60；`npm run test:pack`。发布命令：
+
+```sh
+cd packages/cortico-world-absolute-solver
+npm publish
+npm view cortico-world-absolute-solver version dist-tags
+```
+
+发布后把本文件、根 README、World README 和任务卡的 `0.4.1` 从“待发布”改成实际状态。
 
 ## 执行记录（2026-11-28）
 

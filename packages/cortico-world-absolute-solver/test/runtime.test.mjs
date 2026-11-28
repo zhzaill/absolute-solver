@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import http from 'node:http';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -390,4 +391,108 @@ test('restore tool retries pending local output restoration and reports its resu
   assert.match(recovered.text, /已恢复/);
   assert.equal(world.localOutput.savedOnDesktop, null);
   assert.equal(world.localOutput.savedAutoPlay, null);
+});
+
+/** Local Coo WebUI stand-in: optional password login, cookie-gated panel/config routes. */
+async function corticoFixture(t, { expectedPassword = 'test-password', secret = expectedPassword, rejectFirstPanel = false } = {}) {
+  const calls = [];
+  let session = 'session-1';
+  let rejectNextPanel = rejectFirstPanel;
+  const server = http.createServer(async (req, res) => {
+    const url = new URL(req.url, 'http://127.0.0.1');
+    const path = decodeURIComponent(url.pathname);
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : null;
+    const cookie = req.headers.cookie || '';
+    const reply = (status, value, headers = {}) => {
+      res.writeHead(status, { 'content-type': 'application/json', ...headers });
+      res.end(JSON.stringify(value));
+    };
+
+    if (path === '/api/auth/login') {
+      calls.push({ path, body, cookie });
+      if (body?.password !== expectedPassword) return reply(401, { error: 'wrong password' });
+      return reply(200, { ok: true }, { 'set-cookie': `cortico_session=${session}; Path=/; HttpOnly` });
+    }
+
+    if (expectedPassword && cookie !== `cortico_session=${session}`) return reply(401, { error: 'login required' });
+
+    if (path === '/api/webui/providers/world:desktop-pet/panels/pet/state') {
+      calls.push({ path, body, cookie });
+      if (rejectNextPanel) {
+        rejectNextPanel = false;
+        session = 'session-2';
+        return reply(401, { error: 'session expired' });
+      }
+      return reply(200, { ok: true, body, cookie });
+    }
+
+    if (path === '/api/config') {
+      calls.push({ path, body, cookie });
+      if (req.method === 'POST') return reply(200, { ok: true, groups: [] });
+      return reply(200, { groups: [{ group: { id: 'world:audio-play' }, values: { 'worlds.audio-play.autoPlay': true } }] });
+    }
+
+    return reply(404, { error: 'not found' });
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const { port } = server.address();
+  const dataDir = await mkdtemp(join(tmpdir(), 'solver-cortico-test-'));
+  const cfg = {
+    ...definition.defaults(), enabled: true, bind: '127.0.0.1', port: 0,
+    directoryUrl: '', eventLogPath: '',
+    corticoWebUiUrl: `http://127.0.0.1:${port}`,
+    corticoWebUiPasswordSecret: 'TEST_COO_WEBUI_PASSWORD',
+  };
+  const world = definition.create({ cfg, dataDir, secret: name => name === 'TEST_COO_WEBUI_PASSWORD' ? secret : '' });
+  t.after(() => rm(dataDir, { recursive: true, force: true }));
+  return { world, calls };
+}
+
+test('local Coo WebUI login supplies the session cookie and the panel args envelope', async t => {
+  const { world, calls } = await corticoFixture(t, { expectedPassword: 'test-password' });
+  const result = await world.invokeCortico('world:desktop-pet', 'pet', 'state', [{ nested: true }]);
+  assert.equal(result.ok, true);
+  assert.equal(calls.filter(call => call.path === '/api/auth/login').length, 1);
+  const panel = calls.find(call => call.path.includes('/api/webui/'));
+  assert.equal(panel.cookie, 'cortico_session=session-1');
+  assert.deepEqual(panel.body, { args: [{ nested: true }] });
+});
+
+test('an expired Coo WebUI session is renewed once before the call fails', async t => {
+  const { world, calls } = await corticoFixture(t, { expectedPassword: 'test-password', rejectFirstPanel: true });
+  const result = await world.invokeCortico('world:desktop-pet', 'pet', 'state');
+  assert.equal(result.ok, true);
+  assert.equal(calls.filter(call => call.path === '/api/auth/login').length, 2);
+});
+
+test('audio policy reads and writes use the Coo WebUI session cookie too', async t => {
+  const { world, calls } = await corticoFixture(t, { expectedPassword: 'test-password' });
+  assert.equal(await world.readAudioAutoPlay(), true);
+  await world.setAudioAutoPlay(false);
+  const config = calls.filter(call => call.path === '/api/config');
+  assert.equal(config.length, 2);
+  assert.ok(config.every(call => call.cookie === 'cortico_session=session-1'));
+  assert.deepEqual(config[1].body, {
+    group: 'world:audio-play', values: { 'worlds.audio-play.autoPlay': false },
+  });
+});
+
+test('a wrong Coo WebUI password fails closed instead of pretending no login is needed', async t => {
+  const { world } = await corticoFixture(t, { expectedPassword: 'right-password', secret: 'wrong-password' });
+  await assert.rejects(
+    world.invokeCortico('world:desktop-pet', 'pet', 'state'),
+    /登录失败 HTTP 401/,
+  );
+  assert.equal(world.localOutput.lastError, null);
+});
+
+test('without a Coo WebUI password no login or cookie is attempted', async t => {
+  const { world, calls } = await corticoFixture(t, { expectedPassword: '', secret: '' });
+  const result = await world.invokeCortico('world:desktop-pet', 'pet', 'state');
+  assert.equal(result.ok, true);
+  assert.equal(calls.filter(call => call.path === '/api/auth/login').length, 0);
+  assert.equal(calls.find(call => call.path.includes('/api/webui/')).cookie, '');
 });

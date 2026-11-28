@@ -32,7 +32,7 @@
   ],
   "dependencies": {
     "absolute-solver-core": "^0.1.0",
-    "cortico-world-absolute-solver": "^0.4.0"
+    "cortico-world-absolute-solver": "^0.4.1"
   },
   "cortico": {
     "kind": "world",

@@ -72,6 +72,7 @@ export class AbsoluteSolverWorld extends DeviceWorldRuntime {
     this.access = { last: null };
     this.visit = { last: null };
     this.localOutput = { hidden: false, audioMuted: false, savedOnDesktop: null, savedAutoPlay: null, lastError: null };
+    this.corticoSession = null;
   }
 
   envPromptVars() {
@@ -276,13 +277,59 @@ export class AbsoluteSolverWorld extends DeviceWorldRuntime {
     } catch { return ''; }
   }
 
-  async invokeCortico(provider, panel, method, args = []) {
+  corticoWebUiPassword() {
+    const name = text(this.cfg?.corticoWebUiPasswordSecret) || DEFAULTS.corticoWebUiPasswordSecret;
+    try { return text(this.secret(name)); } catch { return ''; }
+  }
+
+  /** Coo WebUI 的 cookie 会话。密码为空时不需要登录；密码错误不能伪装成“无需登录”。 */
+  async corticoLogin() {
     const base = this.corticoWebUiUrl();
     if (!base) throw new Error('本机 Cortico WebUI 地址无效');
-    const endpoint = `${base}/api/webui/providers/${encodeURIComponent(provider)}/panels/${encodeURIComponent(panel)}/${encodeURIComponent(method)}`;
-    const response = await fetch(endpoint, {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(args),
+    const password = this.corticoWebUiPassword();
+    if (!password) { this.corticoSession = ''; return ''; }
+    const response = await fetch(`${base}/api/auth/login`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password }),
       signal: AbortSignal.timeout(timeoutMs(this.cfg)),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(`本机 Cortico WebUI 登录失败 HTTP ${response.status}`);
+    const cookies = typeof response.headers.getSetCookie === 'function'
+      ? response.headers.getSetCookie()
+      : [response.headers.get('set-cookie') || ''];
+    const session = cookies
+      .map(cookie => /(?:^|[,\s])cortico_session=([^;,\s]+)/.exec(cookie)?.[1])
+      .find(Boolean);
+    // 未启用密码时 Coo 返回 ok 但不发 cookie；这不是登录失败，按无会话继续。
+    this.corticoSession = session ? `cortico_session=${session}` : '';
+    return this.corticoSession;
+  }
+
+  /** 访问本机 Coo WebUI；有密码时带 cortico_session，401 时重新登录一次。 */
+  async corticoFetch(path, init = {}, retry = true) {
+    const base = this.corticoWebUiUrl();
+    if (!base) throw new Error('本机 Cortico WebUI 地址无效');
+    const password = this.corticoWebUiPassword();
+    if (password && this.corticoSession === null) await this.corticoLogin();
+    const headers = { ...(init.headers || {}) };
+    if (this.corticoSession) headers.cookie = this.corticoSession;
+    const response = await fetch(`${base}${path}`, {
+      ...init,
+      headers,
+      signal: init.signal || AbortSignal.timeout(timeoutMs(this.cfg)),
+    });
+    if (response.status === 401 && password && retry) {
+      this.corticoSession = null;
+      await this.corticoLogin();
+      return this.corticoFetch(path, init, false);
+    }
+    return response;
+  }
+
+  async invokeCortico(provider, panel, method, args = []) {
+    const path = `/api/webui/providers/${encodeURIComponent(provider)}/panels/${encodeURIComponent(panel)}/${encodeURIComponent(method)}`;
+    const response = await this.corticoFetch(path, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ args }),
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(`Cortico ${provider}.${panel}.${method} HTTP ${response.status}`);
@@ -290,12 +337,9 @@ export class AbsoluteSolverWorld extends DeviceWorldRuntime {
   }
 
   async setAudioAutoPlay(value) {
-    const base = this.corticoWebUiUrl();
-    if (!base) throw new Error('本机 Cortico WebUI 地址无效');
-    const response = await fetch(`${base}/api/config`, {
+    const response = await this.corticoFetch('/api/config', {
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ group: 'world:audio-play', values: { 'worlds.audio-play.autoPlay': value } }),
-      signal: AbortSignal.timeout(timeoutMs(this.cfg)),
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(`本机音频策略 HTTP ${response.status}`);
@@ -303,9 +347,7 @@ export class AbsoluteSolverWorld extends DeviceWorldRuntime {
   }
 
   async readAudioAutoPlay() {
-    const base = this.corticoWebUiUrl();
-    if (!base) throw new Error('本机 Cortico WebUI 地址无效');
-    const response = await fetch(`${base}/api/config`, { signal: AbortSignal.timeout(timeoutMs(this.cfg)) });
+    const response = await this.corticoFetch('/api/config');
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(`本机音频配置 HTTP ${response.status}`);
     const group = Array.isArray(data.groups) ? data.groups.find(item => item?.group?.id === 'world:audio-play') : null;
