@@ -41,9 +41,9 @@ npm run test:pack
 
 根目录通过 npm workspaces 统一安装 `packages/*`，自动链接 World、兼容壳与 core；包的运行时依赖使用版本范围，归档不包含 sibling `file:` 路径。core 本身无运行时依赖，可在其包目录直接运行演示、自检与测试。
 
-`npm run test:pack` 保留 core 的公开导出、包内测试、演示和自检，并把 **World 归档安装到仓库外**，经默认 `definition → preflight → create → start` 和真实回环 WebSocket 验证五步链路。测试在隔离项目中供应 core、锁定版本 ws 和 World 的归档，验证组合产物；它不证明尚未执行的 registry 发布或真实 Coo UI 安装。
+`npm run test:pack` 保留 core 的公开导出、包内测试、演示和自检，并把 **World 归档安装到仓库外**，经默认 `definition → preflight → create → start` 和真实回环 WebSocket 验证五步链路。测试在隔离项目中供应 core、锁定版本 ws 和 World 的归档，验证组合产物；它不证明 registry 安装或真实 Coo UI 安装（registry 安装由单独的仓库外 `npm install` 验证，见下文）。
 
-发布建议为 core 独立公开包，World 依赖 `absolute-solver-core@^0.1.0`；当前代码按这一方式准备，尚未发布本轮产物。正式从 registry 安装前，须先发布相应 core 版本，再发布 World。发布顺序、弃用命令、token 规则和回滚方式见 [`docs/RELEASING.md`](docs/RELEASING.md)。
+发布状态（2026-11-28）：`absolute-solver-core@0.1.0` 与 `cortico-world-absolute-solver@0.4.0` 已发布，两者 latest 分别为 `0.1.0`、`0.4.0`；World 的依赖 `absolute-solver-core@^0.1.0` 可在 registry 解析。`cortico-world-camera`（眼睛 World）已整体弃用并指向 `cortico-world-xuegeros`；`cortico-world-absolute-solver@0.3.1` 已弃用并提示升级到 `^0.4.0`；`cortico-world-xuegeros@0.3.7` 保留不动。仓库外空目录安装 `cortico-world-absolute-solver` 得到 core `0.1.0`、`ws` 与 11 个工具。发布顺序、弃用命令、token 规则、仓库外验证与回滚方式见 [`docs/RELEASING.md`](docs/RELEASING.md)。
 
 演示走完 `hello → message → delta → confirm → receipt` 并打印回执。假设备证据必须标为 `simulated`；通过自检和 mock 不能替代 Cardputer 真机 L2 验收。
 

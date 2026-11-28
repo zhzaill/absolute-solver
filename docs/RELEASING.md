@@ -1,6 +1,6 @@
 # 发布与弃用
 
-状态：2026-11-27 首次发布流程；core 与 World 尚未发布，旧包尚未弃用。本文只记录已确认的包状态和可复现步骤，执行结果必须回填到这里和任务台账。
+状态：2026-11-28 完成首次发布；`absolute-solver-core@0.1.0` 与 `cortico-world-absolute-solver@0.4.0` 已发布，`cortico-world-camera` 与 `cortico-world-absolute-solver@0.3.1` 已弃用。本文只记录已确认的包状态和可复现步骤。
 
 ## 包与顺序
 
@@ -8,11 +8,11 @@
 
 | 包 | 当前 registry 状态 | 角色 |
 |---|---|---|
-| `absolute-solver-core` | 尚未发布（404） | 基座引擎：协议、会话、审批、回执 |
-| `cortico-world-absolute-solver` | 已有 `0.3.1`；`0.4.0` 未发布 | 产品 World：hub、WebSocket、profile、目录与投影 |
+| `absolute-solver-core` | 已发布 `0.1.0`（latest `0.1.0`） | 基座引擎：协议、会话、审批、回执 |
+| `cortico-world-absolute-solver` | 已发布 `0.4.0`（latest `0.4.0`）；`0.3.1` 已弃用 | 产品 World：hub、WebSocket、profile、目录与投影 |
 | `cortico-world-cardputer` | `private`，不发布 | 兼容壳，依赖 World `^0.4.0` |
 | `cortico-world-xuegeros` | 已有 `0.3.7` | 保留，不动 |
-| `cortico-world-camera` | 已有 `0.2.0` | 眼睛 World，整体弃用，指向 xuegeros |
+| `cortico-world-camera` | 已有 `0.2.0`，整包已弃用 | 眼睛 World，指向 `cortico-world-xuegeros` |
 
 ## 认证
 
@@ -46,6 +46,8 @@ npm view cortico-world-absolute-solver version dist-tags
 
 `publishConfig.access` 已在两个包的 `package.json` 中设为 `public`。发布前确认版本号未在 registry 出现过；同一个版本号不能覆盖发布。
 
+npm 11 首次发布**新包名**时走两步：`PUT` 先返回 401 并要求浏览器 web-auth（2FA），确认后 `PUT 202`，registry 先用占位版本 `0.0.0-stage`（描述为 staged publishing 占位）占住包名，约 1 分钟内真实版本落入并接管 `latest` 标签。看到 `0.0.0-stage` 时先查 `npm view <pkg>@<version>` 与 `npm dist-tag ls`，不要重复 publish。非 TTY 下 deprecate/publish 会直接返回 `EOTP`，需在交互式终端执行以触发 web-auth。
+
 ## 仓库外验证
 
 发布成功不等于可安装。必须在一个与仓库无关的空目录验证：
@@ -72,6 +74,16 @@ npm run test:pack
 - 更新根 `README.md` 的发布状态和 `docs/tasks/2026-11-27-world-product-boundary.md`。
 - 更新 GitHub 仓库描述；卡片式旧描述“Server-authoritative multi-body voice runtime with protocol v1”已不代表当前形态。
 - 记录 `npm view` 输出、仓库外安装结果和 Coo 安装结果；没有实际宿主截图或回执时，不写成 accepted。
+
+## 执行记录（2026-11-28）
+
+- `npm whoami`：`zhzaill`（账户 2FA 已启用，发布/弃用均需 web-auth 确认）。
+- `npm deprecate cortico-world-camera "*"`：成功，registry 回读得到弃用文案。
+- `npm publish`（core）：`absolute-solver-core@0.1.0` 发布成功；发布瞬间先出现 `0.0.0-stage` 占位，约 1 分钟后 `0.1.0` 接管 `latest`，tarball 19 个文件、126.6 kB。
+- `npm publish`（World）：`cortico-world-absolute-solver@0.4.0` 发布成功，`latest` 为 `0.4.0`，依赖解析为 `absolute-solver-core@^0.1.0`、`ws@^8.18.0`。
+- `npm deprecate cortico-world-absolute-solver@0.3.1`：成功，回读文案为 “Superseded by 0.4.0: World now owns device hub and transport. Install ^0.4.0.”；`cortico-world-xuegeros` 未改动。
+- 仓库外安装（`%TEMP%\solver-install`）：`npm install cortico-world-absolute-solver` 安装 3 个包（World `0.4.0`、core `0.1.0`、`ws 8.23.0`），导入默认 definition 输出 `absolute-solver 11`（11 个工具），退出码 0。
+- 发布后本地复验：`npm test` 55/55；`npm run test:pack` 退出码 0（core 9 个公开导出、归档内 30/30、demo、doctor、World 五步链路全部通过，证据仍标 `simulated: true`、`physicalAcceptance: not_run`）。
 
 ## 回滚
 

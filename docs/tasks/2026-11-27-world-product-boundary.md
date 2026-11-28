@@ -46,3 +46,12 @@
 - 本机 npm 当前未认证（`npm whoami` 返回 E401），因此 deprecate 与 publish 尚未执行；不要在任务卡或日志中记录 token。
 - 本地已准备：`docs/RELEASING.md`；core/World 的 `repository`/`homepage`/`bugs`；根 README 的发布指引。发布后回填实际版本与 registry 安装结果。
 
+## 2026-11-28 发布执行结果
+
+- 用户决定的事项全部执行：core 独立公开发布、World `0.4.0` 发布、camera 与 World `0.3.1` 只 deprecate 不 unpublish、xuegeros 保留。
+- 认证：`npm whoami` 返回 `zhzaill`；账户启用 2FA，publish/deprecate 在非 TTY 下返回 `EOTP`，改在交互式终端触发 npm web-auth 确认后完成。
+- registry 回读：`absolute-solver-core` latest `0.1.0`（tarball 19 文件、126.6 kB）；`cortico-world-absolute-solver` latest `0.4.0`，依赖 `absolute-solver-core@^0.1.0` 与 `ws@^8.18.0`；`cortico-world-absolute-solver@0.3.1` 弃用文案为 “Superseded by 0.4.0: World now owns device hub and transport. Install ^0.4.0.”；`cortico-world-camera` 整包弃用并指向 `cortico-world-xuegeros`；xuegeros `0.3.7` 未改动。
+- 首次发布新包名时 npm 11 先写入 staged 占位版本 `0.0.0-stage`（描述 “Temporary package placeholder for staged publishing”），约 1 分钟内 `0.1.0` 落入并接管 `latest`；未重复 publish。
+- 仓库外安装验证：在 `%TEMP%\solver-install` 空目录 `npm init -y` + `npm install cortico-world-absolute-solver`，安装 3 个包（World `0.4.0`、core `0.1.0`、`ws 8.23.0`），`node -e "import('cortico-world-absolute-solver')..."` 输出 `absolute-solver 11`，退出码 0，不依赖仓库路径或 `127.0.0.1`。
+- 发布后本地复验：`npm test` 55/55；`npm run test:pack` 退出码 0，core 9 个公开导出、归档内 30/30、demo、doctor 与 World 五步链路（hello/message/delta/confirm/receipt）全部 PASS。
+- 证据边界：上述为 registry 回读与仓库外安装事实；归档与设备链路证据仍为 `simulated: true`、`physical: false`、`physicalAcceptance: not_run`。真实 Coo 安装界面、Cardputer 真机 10/10、远端 CI 未运行，不在本轮范围。

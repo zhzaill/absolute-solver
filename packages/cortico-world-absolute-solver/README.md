@@ -16,11 +16,13 @@ cortico-world-absolute-solver
 
 ## 安装
 
-包依赖按独立公开 core 的推荐方案准备：`absolute-solver-core@^0.1.0` 与 `ws`，不含 sibling `file:` 路径。本轮未发布 registry；正式发布相应 core 和 World 后，在 Cortico/Coo 扩展目录执行：
+包依赖 `absolute-solver-core@^0.1.0` 与 `ws`，不含 sibling `file:` 路径。`0.4.0` 与 core `0.1.0` 已发布到 npm registry；在 Cortico/Coo 扩展目录执行：
 
 ```powershell
-pnpm add cortico-world-absolute-solver
+pnpm add cortico-world-absolute-solver@0.4.0
 ```
+
+registry 安装已在仓库外空目录验证：`npm install` 解析出 `cortico-world-absolute-solver@0.4.0`、`absolute-solver-core@0.1.0` 与 `ws`，导入默认 definition 得到 `absolute-solver` 的 11 个工具。该验证只证明包可安装、可导入，不替代 Coo 安装界面与真机验收。旧版 `0.3.1` 已弃用，升级到 `^0.4.0`。
 
 安装后启用 `worlds.absolute-solver`。以下例子使用 Cardputer profile；token 必须替换为设备共享值，非回环监听不能留空：
 
