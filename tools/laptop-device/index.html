@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Absolute Solver 笔记本设备骨架</title>
+    <style>
+      body { font: 16px/1.5 system-ui, sans-serif; max-width: 52rem; margin: 2rem auto; padding: 0 1rem; }
+      label { display: block; margin: .75rem 0; }
+      input { box-sizing: border-box; max-width: 100%; width: 32rem; padding: .4rem; }
+      button { padding: .45rem .8rem; }
+      #state { font-weight: 600; }
+      pre { min-height: 12rem; overflow: auto; padding: 1rem; background: #f3f4f6; }
+    </style>
+  </head>
+  <body>
+    <h1>笔记本设备骨架</h1>
+    <p>阶段 0 仅连接 Absolute Solver WebSocket 并发送 hello；不采集音频、不播放音频。</p>
+    <label>WebSocket 地址 <input id="url" value="ws://127.0.0.1:7789"></label>
+    <label>设备 ID <input id="deviceId" value="laptop-browser"></label>
+    <label>Token（可选） <input id="token" type="password" autocomplete="off"></label>
+    <button id="connect" type="button">连接</button>
+    <button id="disconnect" type="button" disabled>断开</button>
+    <p>状态：<span id="state">未连接</span></p>
+    <pre id="log" aria-live="polite"></pre>
+    <script type="module" src="./device.js"></script>
+  </body>
+</html>

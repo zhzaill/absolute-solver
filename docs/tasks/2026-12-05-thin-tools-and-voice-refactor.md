@@ -4,9 +4,9 @@
 - 状态：**计划草案**。未删除代码、未改运行环境、未连接机器人、未发布。
 - 适用仓库：`D:\11\Projects\Absolute Solver`
 - 基线（2026-12-05 本机实测）：
-  - `npm test`：**102/102 通过**，约 1.1 s。
-  - `npm run doctor`：通过，但检查项仍包含 `confirm`。
-  - `npm run test:pack`：通过，但外部安装验收链仍是 `hello → message → delta → confirm → receipt`。
+  - `npm test`：**102/102 通过**，1.208 s。
+  - `npm run doctor`：**7/7 检查通过**，检查项仍包含 `confirm`。
+  - `npm run test:pack`：core 外部安装 **62/62 测试通过**；demo、doctor、World WebSocket smoke 均通过，验收链仍是 `hello → message → delta → confirm → receipt`。
   - Node `v24.12.0`（包要求 `>=22`）。
 - 关联文档：
   - [`docs/ARCHITECTURE.md`](../ARCHITECTURE.md)
@@ -79,7 +79,7 @@
 
 ### 1.4 工作树状态
 
-`git status --porcelain` 有 **37 项**修改/未跟踪。审批链、适配器、trajectory、录制验证等大多还没有提交。不能靠“文件旧/改过”判断去留，也不能整库重置。阶段 0 必须先做检查点。
+计划初记为 37 项；阶段 0 实际执行前 `git status --porcelain` 计数为 **38 项**修改/未跟踪，全部纳入检查点。审批链、适配器、trajectory、录制验证等大多还没有提交。不能靠“文件旧/改过”判断去留，也不能整库重置。阶段 0 必须先做检查点。
 
 ---
 
@@ -801,11 +801,18 @@ Hub→设备：audio_start { id, sampleRate:16000, format:'pcm16', channels:1 }
 
 ## 15. 证据与记录（执行时补）
 
-- 检查点 commit：
-- `npm test`：
-- `npm run test:pack`：
-- `npm run doctor`：
-- 模拟动作：
+- 检查点分支：`wip/thin-tools-2026-12-05`（本地分支，未推送）。
+- 检查点 commit：`324cc2674eddc705782ea1ce131e7872b7f25094`（标题 `chore: checkpoint before thin-tools refactor`；提交 38 项修改/新增）。
+- 检查点前基线：`npm test` **102/102**（0 failed，1.208 s）；`npm run doctor` **7/7**；`npm run test:pack` core package **62/62**，包导出、demo、doctor 及 World WebSocket `hello/message/delta/confirm/receipt` smoke 全部通过。
+- 基线日志：`D:\11\Logs\2026-12-05-thin-tools-voice.md`。
+- 阶段 0 夹具：`packages/absolute-solver-core/test/fixtures/sim-adapter.mjs`、`slow-adapter.mjs`；已有 runner 加载测试在 `test/fixtures.test.mjs`。
+- 验收入口：`node tools/task-acceptance.mjs --adapter sim --action look-left` 直接调用 World 工具，结果 JSON 标记 `simulated: true`、`physicalAcceptance: not_run`。`slow` 返回后台任务/`taskId`；`kiss` 明确 blocked，不连接硬件。
+- 笔记本端骨架：`tools/laptop-device/`，只发送 hello 和显示收到帧，不采集/播放音频。
+- 检查点时工作树干净；阶段 0 夹具、验收入口与记录是在检查点后独立补齐。
+- `npm test`（阶段 0 夹具加入后）：**106/106**（0 failed，953 ms）。
+- `npm run test:pack`（阶段 0 夹具加入后）：core **66/66**；core/World 仓外打包检查通过。
+- `npm run doctor`（阶段 0 夹具加入后）：**7/7** 检查通过。
+- 模拟动作：`sim` shadow 调用返回 `completed`；`slow` 返回 `running` 与 taskId；均为 `simulated: true`，未连接真机。
 - 真机动作（score_id / 时间 / 到位 / 回中）：
 - 语音打断（延迟 / 旧音频丢弃）：
 - 清理后 grep：
