@@ -1,6 +1,6 @@
 {
   "name": "cortico-world-absolute-solver",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Coo 的 Absolute Solver World：持有设备 hub 与传输，以 profile 复用协议、审批和回执，并提供服务目录与网页投影工具。",
   "license": "MIT",
   "repository": {
@@ -19,6 +19,7 @@
     "./runtime": "./src/runtime.js",
     "./runtime-config": "./src/runtime-config.js",
     "./profiles": "./src/profiles/index.js",
+    "./adapters": "./src/adapters.js",
     "./profiles/cardputer": "./src/profiles/cardputer.js",
     "./profiles/web": "./src/profiles/web.js",
     "./asr": "./src/asr.js",
@@ -29,7 +30,7 @@
   "files": ["src", "README.md"],
   "scripts": { "test": "node --test test/*.test.mjs" },
   "dependencies": {
-    "absolute-solver-core": "^0.1.0",
+    "absolute-solver-core": "^0.1.1",
     "ws": "^8.18.0"
   },
   "publishConfig": { "access": "public" },

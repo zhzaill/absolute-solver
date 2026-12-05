@@ -1,5 +1,7 @@
 # Absolute Solver World 交接说明
 
+2026-12-01 本地候选：World 0.4.2 依赖 core ^0.1.1，尚未发布/加载现场。本文也覆盖新增 `adapters.js` / `adapter-tools.js` 和主机 profile 注册 API。`registerAdapter()` 或 cfg.adapterModules 的可信本地模块工厂负责显式接入；主机扩展字段不进入 wire-v1。Microduck 的实现只从鸭包 `/adapter` 公共出口导入。`solver_devices.hostAdapters` / `solver_device_query/invoke/status/cancel/confirm` 统一走 core broker；终态仅在调用/查询观察到原任务 confirmed terminal 时单次 pushEvent（不是新建自动轮询）。注册失败和 stop 的在途初始化会清理；清理失败的适配器保留到下次 stop 重试。审计日志只留请求元数据，不写 args 或原始证据正文。
+
 覆盖工具：本包 `src/definition.js`、`world.js`、`runtime.js`、`config.js`、`runtime-config.js`、`profiles/`、`asr.js`、`tts.js`、`endpoint.js` 及 `test/`；多文件包以本说明为统一入口。
 
 ## 用途与边界
@@ -30,4 +32,4 @@ cfg.eventLogPath 控制事实 JSONL，路径相对 dataDir；审批文件也位�
 
 manifest 使用版本范围，仓库链接由 workspaces 完成。推荐先独立公开 core，再发布 World；本轮没有执行发布。打包验收显式供应 core/ws 的归档，只证明组合产物可安装；不证明 registry 已有新版本或真实 Coo UI 安装。Cardputer 壳保留旧配置/工具名，不能与同端口的新 World 同时启用。
 
-origin 路由仍为 core 当前模型；未新增按 turn 关联、持久化游标补投、完整 active/broadcast 策略或真实硬件验收。目录与网页投影服务仍由外部工具运行。
+origin 路由由 core 的单活动连接锁保护，其他连接明确 busy；真实 idle 释放，工具轮结束不释放，stop/close 清理。不是完整并发或持久化 turn 路由，也未增加持久化游标补投、完整 active/broadcast 或真实硬件验收。目录与网页投影服务仍由外部工具运行。配置动态模块只允许可信操作者指定的本机文件/已安装包，不接受设备远端指定模块。

@@ -24,6 +24,13 @@ core 是 World 内部引擎；Coo 安装/启用单位为 `cortico-world-absolute
 
 ## 已知限制
 
-ack、待决审批、nonce 与动作回执缓存为进程内存，重启失效；尚未接入持久化游标补投或目录发现。现有 origin 路由不等于完整 active/broadcast 策略。硬件显示、播放和动作回读仍需真实消费者验证。
+ack、待决审批、nonce、动作回执及主机适配请求缓存为进程内存，重启失效；尚未接入持久化游标补投或目录发现。首版活动对话绑定原始连接，其他连接收到 conversation_busy；仅真实运行 idle 阶段释放。该保护不等于完整 active/broadcast 并发策略。硬件显示、播放和动作回读仍需真实消费者验证。
 
-并发通知/动作必须使用独立的 notice ID / correlation ID；同一 ID 的并发等待尚未合并。单帧预算在 DeviceHub 构造时要求为 256..4096 的整数；可热改的超时配置保留调用方 getter。
+不同通知/动作必须使用独立的 notice ID / correlation ID；同一会话同一 action correlation ID 的等待合并，通知等待尚未合并。单帧预算在 DeviceHub 构造时要求为 256..4096 的整数；可热改的超时配置保留调用方 getter。
+
+`src/devices.js` 是主机设备适配契约，不扩展 wire-v1。World 注册和加载适配器，DeviceRequestBroker 固定请求身份/模式/参数、合并请求并关联原始任务。physical 必须消费 hub 签发的精确动作许可；设备租约与现场前置仍由适配器负责。缺回执保留 unknown，不自动重执行；替换适配器不能结算旧任务。
+
+`src/trajectory.js` 和 `bin/verify-trace.mjs` 是本地候选的确定性录制反馈验证器。
+输入源时间/序号/会话、facts 与声明式条件；输出阶段帧区间、失败帧或 unknown。
+不加载适配器、执行动作、发许可或改写 broker 回执。硬件字段映射留在仓库 tools；
+文件哈希形成的 session 只能表示同一输入文件，不得声称验证了真实 boot/session。

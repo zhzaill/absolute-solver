@@ -3,6 +3,7 @@ import os from 'node:os';
 import { DEFAULT_SETTINGS } from 'absolute-solver-core';
 import { validateHttpBase } from './endpoint.js';
 import { resolveProfile } from './profiles/index.js';
+import { validateAdapterModules } from './adapters.js';
 
 export const DEVICE_DEFAULTS = {
   ...DEFAULT_SETTINGS,
@@ -19,6 +20,7 @@ export const DEVICE_DEFAULTS = {
   ttsTokenSecret: 'SOLVER_TTS_TOKEN',
   ttsAuto: false,
   eventLogPath: 'absolute-solver-events.jsonl',
+  adapterModules: [],
 };
 
 export const DEVICE_LIMITS = Object.freeze({
@@ -44,6 +46,7 @@ export function isLoopback(bind) {
 export function validateDeviceConfig(cfg = {}) {
   const values = { ...DEVICE_DEFAULTS, ...cfg };
   resolveProfile(values.profile);
+  validateAdapterModules(values.adapterModules);
   if (!String(values.bind || '').trim()) throw new Error('Absolute Solver 监听地址不能为空');
   if (!String(values.token || '') && !isLoopback(values.bind)) {
     throw new Error('Absolute Solver token 为空；绑定非回环地址时必须配置 token');
@@ -74,7 +77,8 @@ export function bindOptions(language = 'zh') {
 }
 
 const properties = {
-  profile: { type: 'string', title: '设备 profile', enum: ['web', 'cardputer'], description: 'web 要求显式设备类型，缺省能力只有 text；cardputer 保留旧固件缺省值。', 'x-hot': false },
+  profile: { type: 'string', title: '设备 profile', description: 'web/cardputer 或主机显式注册的 profile。profile 只描述方言；新设备类型可直接用 web，缺省能力只有 text。', 'x-hot': false },
+  adapterModules: { type: 'array', title: '主机设备适配器', description: '可信本机模块：module、exportName、options。不会由设备消息动态加载；修改需重启。', maxItems: 16, items: { type: 'object', additionalProperties: false, properties: { module: { type: 'string' }, exportName: { type: 'string' }, options: { type: 'object' } }, required: ['module'] }, 'x-hot': false },
   bind: { type: 'string', title: '监听地址', description: '默认仅本机；绑定局域网地址必须配置 token。', 'x-options': 'absolute-solver.bind', 'x-hot': false },
   token: { type: 'string', title: '设备 token', description: '设备 hello 帧中的共享 token；非回环监听必须填写。', 'x-hot': false },
   asrUrl: { type: 'string', title: 'ASR 地址', description: '兼容的 HTTP 根地址；空值关闭上行语音。', 'x-hot': false },

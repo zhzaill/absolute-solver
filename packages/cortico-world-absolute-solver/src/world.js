@@ -1,6 +1,8 @@
 import { fileURLToPath } from 'node:url';
 import { CONFIG_GROUP, DEFAULTS, ID, LABEL } from './config.js';
 import { DeviceWorldRuntime } from './runtime.js';
+import { DeviceAdapterRegistry } from './adapters.js';
+import { adapterTools } from './adapter-tools.js';
 
 const ENV_PROMPT_FILE = fileURLToPath(new URL('./ENV_PROMPT.md', import.meta.url));
 const MAX_BODY_BYTES = 256 * 1024;
@@ -73,6 +75,43 @@ export class AbsoluteSolverWorld extends DeviceWorldRuntime {
     this.visit = { last: null };
     this.localOutput = { hidden: false, audioMuted: false, savedOnDesktop: null, savedAutoPlay: null, lastError: null };
     this.corticoSession = null;
+    this.adapterTerminalEvents = new Set();
+    this.adapterRegistry = this.createAdapterRegistry();
+  }
+
+  createAdapterRegistry() {
+    return new DeviceAdapterRegistry({
+      fact: (type, data) => {
+        if (type !== 'device.request') return this.fact(type, data);
+        // Adapter args and evidence may contain text, media or credentials.
+        const fields = ['deviceId', 'requestId', 'correlationId', 'capability', 'mode', 'taskId', 'state', 'ok', 'terminal', 'confirmed', 'physical', 'approved', 'simulated'];
+        this.fact(type, { ...Object.fromEntries(fields.filter(key => data[key] !== undefined).map(key => [key, data[key]])),
+          reason: data.reason == null ? null : 'adapter_reported_reason',
+          evidenceRecorded: Boolean(data.evidence && Object.keys(data.evidence).length) });
+      },
+      consumeApproval: input => this.hub?.consumeApproval(input) || { ok: false, error: 'hub_offline' },
+      onResult: result => this.publishAdapterResult(result),
+    });
+  }
+
+  registerAdapter(adapter) { return this.adapterRegistry.register(adapter); }
+
+  async publishAdapterResult(result) {
+    if (!result?.terminal || !result.confirmed || !result.taskId || !result.correlationId || !this.host?.pushEvent) return;
+    const key = `${result.deviceId}:${result.requestId}:${result.correlationId}`;
+    if (this.adapterTerminalEvents.has(key)) return;
+    // Reserve before awaiting delivery: concurrent status calls publish only once.
+    this.adapterTerminalEvents.add(key);
+    try {
+      await this.host.pushEvent({
+        type: 'absolute-solver.device-result', ts: new Date().toISOString(),
+        origin: 'internal', source: 'absolute-solver',
+        text: JSON.stringify(result), meta: result,
+      }, { trigger: 'piggyback' });
+    } catch (error) {
+      this.adapterTerminalEvents.delete(key);
+      this.fact('adapter.result_delivery_failed', { deviceId: result.deviceId, requestId: result.requestId, reason: String(error?.message || error) });
+    }
   }
 
   envPromptVars() {
@@ -96,6 +135,13 @@ export class AbsoluteSolverWorld extends DeviceWorldRuntime {
   }
 
   tools() {
+    const deviceTools = super.tools();
+    const devices = deviceTools.find(tool => tool.name === 'solver_devices');
+    const readConnections = devices.handler;
+    devices.handler = async () => JSON.stringify({
+      ...JSON.parse(await readConnections()),
+      hostAdapters: await this.adapterRegistry.list(),
+    });
     return [{
       name: 'solver_services',
       tags: ['read'],
@@ -153,7 +199,7 @@ export class AbsoluteSolverWorld extends DeviceWorldRuntime {
       description: '重试恢复 Absolute Solver 串门前保存的本机桌宠显示与自动播放设置；不会改变投影租约。',
       parameters: { type: 'object', additionalProperties: false, properties: {} },
       handler: async () => this.restoreLocalOutput(),
-    }, ...super.tools()];
+    }, ...deviceTools, ...adapterTools(this)];
   }
 
   webUi() {
@@ -186,7 +232,19 @@ export class AbsoluteSolverWorld extends DeviceWorldRuntime {
   }
 
   async start(host) {
+    if (this.adapterRegistry.closed) {
+      await this.adapterRegistry.stop(); // Never discard a failed cleanup/owner before retrying it.
+      this.adapterRegistry = this.createAdapterRegistry();
+    }
     await super.start(host);
+    try {
+      for (const adapter of this.deps.adapters || []) await this.registerAdapter(adapter);
+      await this.adapterRegistry.load(this.value('adapterModules'));
+    } catch (error) {
+      try { await this.stop(); }
+      catch (cleanupError) { this.host?.log?.warn?.('适配器启动失败后的清理待重试', { error: String(cleanupError?.message || cleanupError) }); }
+      throw error;
+    }
     if (this.hasPendingLocalOutputRestore()) {
       const restored = await this.restoreLocalOutput();
       if (restored.pending) this.host?.log?.warn?.('Absolute Solver 启动时恢复本机输出失败，可通过 solver_restore_local_output 重试', { error: restored.lastError });
@@ -196,7 +254,8 @@ export class AbsoluteSolverWorld extends DeviceWorldRuntime {
 
   async stop() {
     try {
-      await super.stop();
+      try { await this.adapterRegistry.stop(); }
+      finally { await super.stop(); }
     } finally {
       if (this.hasPendingLocalOutputRestore()) {
         const restored = await this.restoreLocalOutput();

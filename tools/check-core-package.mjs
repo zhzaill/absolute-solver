@@ -5,12 +5,15 @@ import { existsSync, statSync } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const repository = await realpath(fileURLToPath(new URL('../', import.meta.url)));
 const packageSource = join(repository, 'packages', 'absolute-solver-core');
 const worldSource = join(repository, 'packages', 'cortico-world-absolute-solver');
+const cardputerSource = join(repository, 'packages', 'cortico-world-cardputer');
+const microduckArgument = process.argv.slice(2).find(value => value.startsWith('--microduck='));
+const microduckSource = microduckArgument ? resolve(repository, microduckArgument.slice('--microduck='.length)) : null;
 const npmCli = process.env.npm_execpath
   || (process.platform === 'win32' ? join(dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js') : null);
 if (npmCli) assert.ok(existsSync(npmCli), 'npm CLI not found; invoke this check through npm run test:pack');
@@ -124,10 +127,12 @@ console.log('Installed package: all ' + Object.keys(metadata.exports).length + '
     .sort()
     .map((name) => join(installedPackage, 'test', name));
   assert.ok(testFiles.length > 0, 'the installed archive must contain its contract tests');
-  run(process.execPath, ['--test', ...testFiles], coreConsumer);
-  run(process.execPath, [join(installedPackage, 'bin', 'demo.mjs')], coreConsumer);
-  run(process.execPath, [join(installedPackage, 'bin', 'doctor.mjs')], coreConsumer);
-  console.log('Packaged core passed external installation, public exports, tests, demo and doctor (simulated; physical acceptance not run).');
+  if (!process.argv.includes('--adapters-only')) {
+    run(process.execPath, ['--test', ...testFiles], coreConsumer);
+    run(process.execPath, [join(installedPackage, 'bin', 'demo.mjs')], coreConsumer);
+    run(process.execPath, [join(installedPackage, 'bin', 'doctor.mjs')], coreConsumer);
+    console.log('Packaged core passed external installation, public exports, tests, demo and doctor (simulated; physical acceptance not run).');
+  }
 
   // core is not published by this check. Supply its archive as a dependency fixture,
   // alongside the exact ws version already installed by the root lockfile.
@@ -140,6 +145,8 @@ console.log('Installed package: all ' + Object.keys(metadata.exports).length + '
   assertWorldDependencies(JSON.parse(await readFile(join(worldSource, 'package.json'), 'utf8')), fixtureVersions);
   const wsArchive = pack(wsSource, temporaryDirectory);
   const worldArchive = pack(worldSource, temporaryDirectory);
+  const cardputerArchive = pack(cardputerSource, temporaryDirectory);
+  const microduckArchive = microduckSource ? pack(microduckSource, temporaryDirectory) : null;
   await writeFile(join(worldConsumer, 'package.json'), JSON.stringify({
     name: 'absolute-solver-external-world-consumer', private: true, type: 'module',
   }));
@@ -148,7 +155,7 @@ console.log('Installed package: all ' + Object.keys(metadata.exports).length + '
     'install', '--offline', '--ignore-scripts', '--no-audit', '--no-fund',
     '--package-lock=false', '--workspaces=false', '--omit=optional', '--legacy-peer-deps',
     '--cache', join(temporaryDirectory, 'empty-npm-cache'),
-    archive, wsArchive, worldArchive,
+    archive, wsArchive, worldArchive, cardputerArchive, ...(microduckArchive ? [microduckArchive] : []),
   ], worldConsumer);
   for (const name of ['absolute-solver-core', 'cortico-world-absolute-solver', 'ws']) {
     const installed = join(worldConsumer, 'node_modules', name);
@@ -163,8 +170,12 @@ console.log('Installed package: all ' + Object.keys(metadata.exports).length + '
     }
   }
   await copyFile(join(repository, 'tools', 'world-package-smoke.mjs'), join(worldConsumer, 'world-package-smoke.mjs'));
-  run(process.execPath, ['world-package-smoke.mjs'], worldConsumer);
-  console.log('Packaged world passed external archive installation and definition/create/start + WebSocket hello/message/delta/confirm/receipt (simulated; physical acceptance not run; npm publication remains a separate release step).');
+  if (!process.argv.includes('--adapters-only')) run(process.execPath, ['world-package-smoke.mjs'], worldConsumer);
+  await copyFile(join(repository, 'tools', 'adapters-package-smoke.mjs'), join(worldConsumer, 'adapters-package-smoke.mjs'));
+  run(process.execPath, ['adapters-package-smoke.mjs', ...(microduckArchive ? ['--microduck'] : [])], worldConsumer);
+  console.log(process.argv.includes('--adapters-only')
+    ? 'Packaged adapter combination passed external installation, Cardputer shell, unfamiliar device kind and optional Microduck task correlation (focused run: core tests/demo/doctor and legacy World transport smoke skipped; simulated; physical acceptance not run; not published).'
+    : 'Packaged world passed external archive installation and definition/create/start + WebSocket hello/message/delta/confirm/receipt, plus adapter combination checks (simulated; physical acceptance not run; npm publication remains a separate release step).');
 } finally {
   await rm(temporaryDirectory, { recursive: true, force: true });
 }

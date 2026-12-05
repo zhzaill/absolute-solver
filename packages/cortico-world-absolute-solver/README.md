@@ -1,5 +1,9 @@
 # cortico-world-absolute-solver
 
+> 2026-12-01：当前本地候选为 **World 0.4.2 / core 0.1.1 / Cardputer 壳 0.1.1**，
+> 尚未发布或加载现场。下文 0.4.1 为既有发布记录；新主机适配契约、配置和验收见
+> 仓库 `docs/DEVICE-ADAPTERS.md`，公共代码出口为 `./adapters`、`./profiles`。
+
 给 Cortico/Coo 安装的 Absolute Solver World。它持有设备 hub 与 WebSocket 传输，用 profile 接入 Cardputer 等终端，复用 `absolute-solver-core` 的协议、会话、审批与回执机制；服务目录、Coo 原版“大肥鱼”桌宠投影和短时串门是它的工具与网页能力。
 
 World 不拥有 Persona 或推理循环。网页链接继续打开 Coo 原版“大肥鱼”桌宠；设备输出通过宿主 `outputTap/onRunPhase` 接线回到发起设备。
@@ -64,6 +68,8 @@ registry 安装已在仓库外空目录验证：`npm install` 解析出 `cortico
 
 设备工具为 `solver_devices`、`solver_notify`、`solver_confirm`、`solver_speak`。输入通过 `absolute-solver.message` 与 `host.pushEvent` 入队；通知/语音等待设备回执，动作审批返回 digest/nonce，执行端必须在副作用前消费许可。没有设备或回执时明确失败，不把发送成功当作显示或播放成功。事实日志和审批文件使用 Coo 提供的 World dataDir。
 
+主机设备调用采用 `solver_device_query → solver_device_observe → solver_device_invoke → solver_device_status/cancel`；需要核对用户目标时，再用 `solver_device_evaluate` 提交 observation ID 与显式 `facts.*` 条件。观察按 requestId 幂等并绑定适配器会话和新鲜度；执行终态不会自动变成目标达成。当前 Microduck 适配器只暴露 read/shadow，`physical` 真机动作仍关闭。完整契约和离线组合验收见 Absolute Solver 仓库 `docs/DEVICE-ADAPTERS.md`。
+
 网页投影声音继续走 Coo 原版 `tts → tts.voice → audio-play` 链路。设备 profile 的可选 ASR/TTS 服务适配由本 World 持有，通过 secret 名称取凭据并转发 PCM；工具结果和状态不返回密钥。
 
 ## 启动投影网页
@@ -102,4 +108,4 @@ http://这台电脑的局域网地址:18111/
 
 ## 版本与证据
 
-工作区包版本为 `0.4.1`，registry latest 同为 `0.4.1`（Coo WebUI Cookie 修复）。`npm run test:pack` 在仓库外安装 core、锁定版本 ws 和 World 的归档，按默认 definition/create/start 和真实本机 WebSocket 验证 `hello → message → delta → confirm → receipt → stop`。这是组合归档的模拟验收，不证明真实 Coo UI 安装或 Cardputer 真机 L2。项目当前架构与证据见 `docs/ARCHITECTURE.md`、`docs/tasks/` 和 `D:\11\Logs`。
+既有 `0.4.1` 为 Coo WebUI Cookie 修复发布记录；当前本地兼容候选见本文开头。`npm run test:pack` 在仓库外安装 core、锁定版本 ws 和 World 的归档，按默认 definition/create/start 和真实本机 WebSocket 验证 `hello → message → delta → confirm → receipt → stop`。这是组合归档的模拟验收，不证明真实 Coo UI 安装或 Cardputer 真机 L2。项目当前架构与证据见 `docs/ARCHITECTURE.md`、`docs/tasks/` 和 `D:\11\Logs`。

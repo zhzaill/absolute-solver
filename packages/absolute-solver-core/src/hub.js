@@ -90,6 +90,8 @@ export class DeviceHub {
     this.grants = new Map();
     this.usedNonces = new Map();
     this.originDeviceId = null;
+    this.originConnection = null;
+    this.conversationActive = false;
     this.lastPhase = null;
     this.lastPhaseKey = '';
     this.speakerBusy = false;
@@ -192,16 +194,35 @@ export class DeviceHub {
   }
 
   setOrigin(session) {
-    if (session?.deviceId) this.originDeviceId = session.deviceId;
+    if (!session?.deviceId) return false;
+    if (this.conversationActive && this.originConnection !== session) return false;
+    this.originDeviceId = session.deviceId;
+    this.originConnection = session;
+    return true;
   }
 
   originSession() {
     if (!this.originDeviceId) return null;
+    // A reconnect must not inherit an in-flight round belonging to an old connection.
+    if (this.conversationActive) {
+      return this.originConnection?.state === 'ready' && this.sessions.has(this.originConnection)
+        ? this.originConnection : null;
+    }
     return this.readySessions().find((session) => session.deviceId === this.originDeviceId) || null;
   }
 
   isOrigin(session) {
-    return Boolean(this.originDeviceId && session?.deviceId === this.originDeviceId);
+    return this.originSession() === session;
+  }
+
+  claimConversation(session) {
+    if (!this.setOrigin(session)) return false;
+    this.conversationActive = true;
+    return true;
+  }
+
+  releaseConversation() {
+    this.conversationActive = false;
   }
 
   // ── 模型输出与阶段 ──────────────────────────────────────────────────
@@ -223,10 +244,16 @@ export class DeviceHub {
     };
     const key = JSON.stringify(normalized);
     this.lastPhase = normalized;
-    if (key === this.lastPhaseKey) return 0;
+    if (key === this.lastPhaseKey) {
+      if (normalized.state === 'idle') this.releaseConversation();
+      return 0;
+    }
     this.lastPhaseKey = key;
     const target = this.originSession();
-    return target?.sendPhase(normalized) ? 1 : 0;
+    const sent = target?.sendPhase(normalized) ? 1 : 0;
+    // A model round can end with tool calls; only the run's idle phase releases routing.
+    if (normalized.state === 'idle') this.releaseConversation();
+    return sent;
   }
 
   streamRoundEnd() {
@@ -240,15 +267,22 @@ export class DeviceHub {
   // ── 设备消息 ────────────────────────────────────────────────────────
 
   async handleUserMessage(session, message) {
-    this.setOrigin(session);
-    const envelope = await this.pushUserMessage({
-      text: message.text,
-      mode: message.mode,
-      deviceId: session.deviceId,
-      deviceKind: session.deviceKind,
-      msgId: message.id,
-      via: 'text',
-    });
+    const wasActive = this.conversationActive;
+    if (!this.claimConversation(session)) return { ok: false, error: 'conversation_busy' };
+    let envelope;
+    try {
+      envelope = await this.pushUserMessage({
+        text: message.text,
+        mode: message.mode,
+        deviceId: session.deviceId,
+        deviceKind: session.deviceKind,
+        msgId: message.id,
+        via: 'text',
+      });
+    } catch (error) {
+      if (!wasActive) this.releaseConversation();
+      throw error;
+    }
     this.fact('device.message', {
       deviceId: session.deviceId,
       deviceKind: session.deviceKind,
@@ -683,11 +717,12 @@ export class DeviceHub {
    * 设备动作/执行回读使用。结果保留到幂等窗口结束。
    */
   handleActionResult(session, message) {
+    if (session.state !== 'ready' || !this.sessions.has(session)) return;
     const pending = this.pendingActions.get(message.correlationId);
     if (pending && pending.session !== session) return;
     const cacheKey = `${session.deviceId}\u0000${message.correlationId}`;
     const cached = this.actionResults.get(cacheKey);
-    if (cached && cached.expiresAt > Date.now()) return;
+    if (cached && cached.session === session && cached.expiresAt > Date.now()) return;
     const result = {
       correlationId: message.correlationId,
       deviceId: session.deviceId,
@@ -698,6 +733,7 @@ export class DeviceHub {
       at: new Date().toISOString(),
     };
     this.actionResults.set(cacheKey, {
+      session,
       result,
       expiresAt: Date.now() + this.settings.idempotencyTtlMs,
     });
@@ -716,9 +752,14 @@ export class DeviceHub {
     const session = this.originSession();
     if (!session) return Promise.resolve({ ok: false, error: 'device_offline' });
     const existing = this.actionResults.get(`${session.deviceId}\u0000${correlationId}`);
-    if (existing && existing.expiresAt > Date.now()) return Promise.resolve(existing.result);
+    if (existing && existing.session === session && existing.expiresAt > Date.now()) return Promise.resolve(existing.result);
+    const inFlight = this.pendingActions.get(correlationId);
+    if (inFlight) {
+      if (inFlight.session !== session) return Promise.resolve({ ok: false, error: 'correlation_id_busy' });
+      return inFlight.promise;
+    }
     const budget = Math.max(500, Math.min(Number(timeoutMs) || this.settings.actionResultTimeoutMs, 120_000));
-    return new Promise((resolve) => {
+    const promise = new Promise((resolve) => {
       const pending = {
         session,
         finish: null,
@@ -738,11 +779,14 @@ export class DeviceHub {
       };
       this.pendingActions.set(correlationId, pending);
     });
+    this.pendingActions.get(correlationId).promise = promise;
+    return promise;
   }
 
   // ── 上行音频 ────────────────────────────────────────────────────────
 
   startAudio(session, message) {
+    if (this.conversationActive && this.originConnection !== session) return { ok: false, error: 'conversation_busy' };
     const result = session.beginRecording();
     if (!result.ok) return { ok: false, error: result.error };
     this.fact('audio.start', { deviceId: session.deviceId, id: message.id || null });
@@ -774,9 +818,13 @@ export class DeviceHub {
   }
 
   async #finishAsr(session, recording) {
+    let claimed = false;
+    const wasActive = this.conversationActive;
     try {
       const text = await this.asr.transcribe(recording.pcm);
-      this.setOrigin(session);
+      if (session.state !== 'ready') throw new Error('device_offline');
+      if (!this.claimConversation(session)) throw new Error('conversation_busy');
+      claimed = true;
       session.sendTranscript(text);
       const envelope = await this.pushUserMessage({
         text,
@@ -793,6 +841,7 @@ export class DeviceHub {
         cursor: envelope?.cursor ?? null,
       });
     } catch (error) {
+      if (claimed && !wasActive) this.releaseConversation();
       const message = error instanceof Error ? error.message : String(error);
       session.send({ type: 'error', code: 'asr_failed', message });
       this.log('warn', 'ASR 转写失败', { err: error, deviceId: session.deviceId });
@@ -814,6 +863,7 @@ export class DeviceHub {
       devices,
       ready: this.readyCount,
       originDeviceId: this.originDeviceId,
+      conversationActive: this.conversationActive,
       recording: devices.filter((device) => device.recording).length,
       speakerBusy: this.speakerBusy,
       pendingConfirms: [...this.pendingConfirms.keys()],
@@ -842,6 +892,7 @@ export class DeviceHub {
   close() {
     if (this.closed) return;
     this.closed = true;
+    this.releaseConversation();
     clearInterval(this.cleanupTimer);
     clearTimeout(this.speakerTimer);
     for (const pending of [...this.pendingConfirms.values()]) pending.finish(null, null, 'shutdown');

@@ -189,6 +189,34 @@ test('web profile rejects omitted device identity instead of assuming Cardputer'
   assert.deepEqual(device.caps, ['text']);
 });
 
+test('an unfamiliar device kind gets only declared capabilities and completes targeted reply and receipt', async t => {
+  const { world, host, deliveries, connect } = await fixture(t);
+  await world.start(host);
+  const minimal = await connect({ deviceKind: 'lab-sensor-v9' });
+  await minimal.waitFor(frame => frame.type === 'welcome');
+  minimal.send({ type: 'message', id: 'minimal1', text: 'text-only device' });
+  await minimal.waitFor(frame => frame.type === 'ack' && frame.id === 'minimal1');
+  const unavailable = JSON.parse(await tool(world, 'solver_notify').handler({ text: 'display is not declared' }));
+  assert.equal(unavailable.sent, 0);
+  assert.deepEqual(world.hub.state().devices[0].caps, ['text']);
+  world.onRunPhase({ state: 'idle' });
+  const display = await connect({ deviceKind: 'lab-sensor-v9', caps: ['text', 'display'] });
+  await display.waitFor(frame => frame.type === 'welcome');
+  display.send({ type: 'message', id: 'display1', text: 'explicit display device' });
+  await display.waitFor(frame => frame.type === 'ack' && frame.id === 'display1');
+  assert.equal(deliveries[1].event.senderKey, 'lab-sensor-v9');
+  assert.ok(Number.isFinite(Date.parse(deliveries[1].event.ts)));
+  world.outputTap().onEvent({ type: 'response.output_text.delta', delta: 'only this device' });
+  assert.equal((await display.waitFor(frame => frame.t === 'delta')).text, 'only this device');
+  assert.equal(minimal.frames.some(frame => frame.t === 'delta'), false);
+  const delivery = tool(world, 'solver_notify').handler({ text: 'acknowledge this simulated notice' });
+  const notice = await display.waitFor(frame => (frame.type || frame.t) === 'notice');
+  display.send({ type: 'notice_ack', id: notice.id, displayedAt: Date.now() });
+  const receipt = JSON.parse(await delivery);
+  assert.equal(receipt.sent, 1); assert.equal(receipt.acked, 1); assert.equal(receipt.timedOut, 0);
+  assert.equal(receipt.devices[0].simulated, true);
+});
+
 test('Cardputer profile preserves dialect while World tools bind approval and wait for device receipts', { timeout: 10000 }, async t => {
   const { world, host, deliveries, connect } = await fixture(t, { profile: 'cardputer', maxFrameBytes: 512 });
   await world.start(host);

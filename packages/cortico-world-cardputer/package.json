@@ -1,6 +1,6 @@
 {
   "name": "cortico-world-cardputer",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Absolute Solver World 的 Cardputer profile 兼容壳；保留旧配置与工具入口。",
   "license": "MIT",
@@ -31,8 +31,8 @@
     "agent"
   ],
   "dependencies": {
-    "absolute-solver-core": "^0.1.0",
-    "cortico-world-absolute-solver": "^0.4.1"
+    "absolute-solver-core": "^0.1.1",
+    "cortico-world-absolute-solver": "^0.4.2"
   },
   "cortico": {
     "kind": "world",

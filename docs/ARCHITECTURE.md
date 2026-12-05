@@ -1,6 +1,6 @@
 # Absolute Solver Architecture
 
-状态：**2026-11-27 World 产品边界与内部 core 分层，唯一架构正典**
+状态：**2026-12-01 主机设备兼容层本地候选，现场尚未加载；唯一架构正典**
 取代：`docs/archive/` 下的旧设计文档
 适用范围：大脑/基座/消费者边界、六块基座契约、便携验证、设备 profile、完成证据、Cardputer 首轮集成
 
@@ -43,7 +43,7 @@ cortico-world-absolute-solver
 ### 1.2 消费者的角色
 
 - Cardputer 是 Absolute Solver World 内的 profile，保留设备/固件方言、caps、sender key 与兼容 UI。旧 `cortico-world-cardputer` 保留为兼容壳，复用同一运行层，不再独立维护 hub/传输/Cortico 接线。
-- MicroDuck、xuegeros 可以是独立 World，因为它们包着 robotd、KISS/板端租约等各自执行安全层；它们应依赖同一版本 core，不复制机制。此轮不声称已完成它们的迁移。
+- Microduck 薄适配器由鸭仓 `cortico-world-microduck/adapter` 公开出口维护，Solver World 注册并路由，core 统一请求/审批/回执；驱动不进入 core。独立鸭 World 保留兼容入口，同设备只选一个事件/执行 owner。xuegeros 等尚未迁移，不能从 Microduck 模拟通过推断其他设备兼容。
 - 网页投影、`/services` 和访问许可是 Absolute Solver World 的工具与网页能力；继续复用 Coo 原页面，不新增 renderer。外部 `tools/host-projection.mjs` 仍承担原网页服务，本轮没有将其搬入 npm 归档，也未拆成名为 `transport-web` 的包。World 本身持有的是设备 WebSocket 传输。
 - Rust Hub 明确为 **legacy**；当前主入口和 CI 面向 Node 基座，其源码和旧 schema 不与新契约并列。
 
@@ -67,6 +67,11 @@ Cardputer 10/10 是第一次集成验收（§9），不是基座的产品定义�
 ---
 
 ## 2. 便携验收与运行平面
+
+2026-12-01 候选新增主机设备契约、公开 profile 注册、World 适配器注册/查询/调用和
+单活动设备对话保护；wire-v1 不变。详细 API、配置、生命周期、模拟标记及未完成项
+见 [主机设备适配契约](DEVICE-ADAPTERS.md)，属于本架构的候选补充。Core 0.1.1 /
+World 0.4.2 / Cardputer 壳 0.1.1 / 鸭包 0.1.1 仍未发布或加载现场。
 
 ### 2.1 三条硬标准
 
@@ -92,7 +97,7 @@ doctor 只能报告它实际检查的本地环境和模拟契约，不把模型�
 ### 2.3 World 分发与安装验收
 
 - Coo 的安装/启用单位是 World；core 的独立演示只验证内部引擎，不代替 World 的装配验证。
-- World manifest 使用 `absolute-solver-core: ^0.1.0`；仓库内 npm workspaces 自动链接，归档内不携带 sibling `file:` / `link:` / `workspace:` 运行时依赖。
+- 本地候选 World manifest 使用 `absolute-solver-core: ^0.1.1`；仓库内 npm workspaces 自动链接，归档内不携带 sibling `file:` / `link:` / `workspace:` 运行时依赖。该候选未发布，既有发布记录不自动更新为本候选。
 - 本轮按 **core 独立公开包** 准备依赖声明；这是推荐发布方案，尚未执行 registry 发布。正式使用 registry 安装前先发布 core，再发布 World。兼容 Cardputer 壳同样使用版本依赖。
 - `npm run test:pack` 先保留 core 仓库外验收，再在另一个空目录供应 core、锁定版本 ws 与 World 归档，离线安装并加载默认 definition，走 `defaults → preflight → create → start`。
 - World 验收通过真实回环 WebSocket 走 `hello → message(host.pushEvent) → delta(outputTap)/phase → confirm → notice_ack receipt → stop`；审批检查原 nonce 消费与重放拒绝，结果保留 `simulated: true` 和 `physicalAcceptance: not_run`。

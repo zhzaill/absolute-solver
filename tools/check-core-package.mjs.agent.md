@@ -1,5 +1,7 @@
 # Core 与 World 归档仓库外验收
 
+2026-12-03 扩展：始终加入 Cardputer 兼容壳归档并验其 cp_* / 配置 / profile；可传 `--microduck=../microduck-rl-official/tools/coo-world-microduck` 加入鸭包，运行 `adapters-package-smoke.mjs` 的公开出口、原任务终态关联、结构化观察及目标评估验收。可用 `--adapters-only` 在 core/旧 World 链已验证后定向重验新增组合，跳过 core tests/demo/doctor 和旧 World transport smoke；最终输出明确说明该模式的边界。未传该参数仍执行完整原检查。新增脚本边界见 `adapters-package-smoke.mjs.agent.md`。
+
 - 用途与入口：`check-core-package.mjs` 为 core 及对外 World 的打包验收入口；根目录执行 `npm run test:pack`，或直接执行 `node tools/check-core-package.mjs`。
 - 前置条件与依赖：Node.js 22+、随附 npm；脚本只依赖 Node 内置模块。通过 npm script 调用时复用当前 npm CLI；Windows 直接调用默认从 Node 安装目录寻找 npm CLI。
 - 输入与影响：读取 `packages/absolute-solver-core`、`packages/cortico-world-absolute-solver`、根锁文件及已安装的 `ws`，在系统临时目录创建互为同级的仓库外独立消费者项目。core 项目只安装 core 归档；World 项目同时离线安装 World/core/ws 三份归档，并使用一个初始为空的 npm 缓存。ws 版本必须等于根锁文件。不会修改源码或根依赖，不访问注册表；World smoke 会短暂监听 `127.0.0.1` 的随机端口，不连接真实设备。

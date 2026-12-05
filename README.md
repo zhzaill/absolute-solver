@@ -47,6 +47,11 @@ npm run test:pack
 
 演示走完 `hello → message → delta → confirm → receipt` 并打印回执。假设备证据必须标为 `simulated`；通过自检和 mock 不能替代 Cardputer 真机 L2 验收。
 
+本地候选还提供录制反馈的时序验证：`npm run replay:head -- --recording FILE.ndjson --output NEW_DIRECTORY`，
+对 MD-01 历史录制验证转头、持续保持、释放和回中，输出阶段证据及七种故障注入对照。
+这是离线记录分析；用法、与 KISS 的比较边界及结果见
+[`docs/tasks/2026-12-04-recorded-trajectory-verification.md`](docs/tasks/2026-12-04-recorded-trajectory-verification.md)。
+
 ## 源码入口
 
 | 路径 | 内容 |

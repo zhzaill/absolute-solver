@@ -93,9 +93,61 @@ test('idempotency spans reconnects while different device identities stay indepe
   assert.equal(first.socket.closeCode, CLOSE.replaced);
   await receive(reconnected, { type: 'message', id: 'm1', text: 'retry' });
   assert.equal(lastFrame(reconnected.socket, 'ack').cursor, 1);
+  hub.streamPhase({ state: 'idle' });
   const other = await connect(hub, { deviceId: 'different-device' });
   await receive(other, { type: 'message', id: 'm1', text: 'independent' });
   assert.equal(delivered, 2);
+});
+
+test('an identical idle phase still releases a newly claimed conversation', async (t) => {
+  const hub = createHub(t, { pushUserMessage: async () => ({ cursor: 1 }) });
+  const first = await connect(hub, { deviceId: 'first' });
+  const second = await connect(hub, { deviceId: 'second' });
+  const phase = { state: 'idle', enteredAt: '2026-12-01T00:00:00.000Z' };
+  hub.streamPhase(phase);
+  await receive(first, { type: 'message', id: 'a1', text: 'one' });
+  hub.streamPhase(phase);
+  await receive(second, { type: 'message', id: 'b1', text: 'two' });
+  assert.equal(lastFrame(second.socket, 'ack').ok, true);
+});
+
+test('one active conversation rejects another device until idle and pins output to its connection', async (t) => {
+  let delivered = 0;
+  const hub = createHub(t, { pushUserMessage: async () => ({ cursor: ++delivered }) });
+  const first = await connect(hub, { deviceId: 'first' });
+  const second = await connect(hub, { deviceId: 'new-kind', deviceKind: 'brand-new-type', caps: ['text'] });
+  await receive(first, { type: 'message', id: 'a1', text: 'start' });
+  await receive(second, { type: 'message', id: 'b1', text: 'competing' });
+  assert.equal(lastFrame(second.socket, 'ack').error, 'conversation_busy');
+  assert.equal(delivered, 1);
+  hub.streamDelta('only first');
+  assert.equal(lastFrame(first.socket, 'delta').text, 'only first');
+  assert.equal(lastFrame(second.socket, 'delta'), undefined);
+  hub.streamRoundEnd();
+  assert.equal(hub.conversationActive, true);
+  const replacement = await connect(hub, { deviceId: 'first' });
+  assert.equal(hub.streamDelta('old connection output'), 0);
+  assert.equal(lastFrame(replacement.socket, 'delta'), undefined);
+  hub.streamPhase({ state: 'idle' });
+  await receive(second, { type: 'message', id: 'b2', text: 'now allowed' });
+  assert.equal(lastFrame(second.socket, 'ack').ok, true);
+  hub.streamDelta('new device reply');
+  assert.equal(lastFrame(second.socket, 'delta').text, 'new device reply');
+  assert.equal(delivered, 2);
+});
+
+test('unsolicited action result from a closed connection cannot settle the replacement connection', async (t) => {
+  const hub = createHub(t);
+  const first = await connect(hub, { deviceId: 'same' });
+  hub.setOrigin(first.session);
+  await receive(first, { type: 'action_result', correlationId: 'cached', ok: true, readback: { old: true } });
+  const second = await connect(hub, { deviceId: 'same' });
+  hub.setOrigin(second.session);
+  const pending = hub.awaitActionResult('cached');
+  hub.handleActionResult(first.session, { correlationId: 'cached', ok: true, readback: { spoofed: true } });
+  assert.equal(hub.pendingActions.size, 1);
+  await receive(second, { type: 'action_result', correlationId: 'cached', ok: true, readback: { current: true } });
+  assert.deepEqual((await pending).readback, { current: true });
 });
 
 test('delta stays with its origin and respects the recipient byte budget without losing text', async (t) => {
