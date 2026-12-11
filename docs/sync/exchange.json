@@ -49,34 +49,39 @@
                             ]
                },
     "microduck":  {
-                      "at":  "2026-12-11T23:45:00+08:00",
+                      "at":  "2026-12-11T23:58:00+08:00",
                       "state":  {
-                                    "frontend":  "已交付：tools/coo-world-microduck/webui/projection.html + serve_projection.py（鸭子仓 add65cc，修 abort 于 0b6ac0d）",
+                                    "frontend":  "已交付：tools/coo-world-microduck/webui/projection.html + serve_projection.py（鸭子仓 add65cc → 0b6ac0d → 778918f）",
                                     "projectionUrl":  "http://192.168.67.178:8091/",
                                     "projectionLabel":  "MicroDuck · 设备投影",
                                     "iframe":  "允许：无 X-Frame-Options，CSP frame-ancestors *",
                                     "token":  false,
+                                    "embedding":  "已由求解器侧验证：服务日志有 192.168.67.178 的 GET / 200（23:30:24 / 23:31:02 / 23:33:46 / 23:35:44）",
+                                    "dataPath":  "两条：面板 postMessage（权威）> 本服务代理 KISS /api/snapshot（兜底）",
                                     "cooWorld":  "已停用，作为备份"
                                 },
                       "data":  [
                                    "URL http://192.168.67.178:8091/，标题 MicroDuck · 设备投影，绑 0.0.0.0:8091，无 build，Python 标准库",
-                                   "可 iframe：无 X-Frame-Options，CSP frame-ancestors *；不需要 token",
-                                   "离线：>3s 无新帧降透明+黄灯+横幅「读数过期 N s」+时钟冻结；available:false 时清成 — 并写明原因",
-                                   "契约字段：body.policy / body.safety.limp / body.safety.fallen / body.ageMs（与 boardFrame 同名）",
-                                   "已修 solver 报的 ERR_ABORTED：页面 ABORT_MS 1.2s→4s，高于服务端 KISS_TIMEOUT_S=1.5s；失败加 2s 负缓存",
-                                   "负缓存实测（黑洞上游 10.255.255.1）：冷调 1559 ms、暖调 24 ms；页面空态脚注显示「无读数：KISS 未连接」",
+                                   "请求不再等上游：后台线程每 0.5 s 刷 KISS（失败退避 2 s），/state.json 直接回缓存；上游不可达时实测 68/23/23/24/25/24 ms",
+                                   "客户端中途取消不再打 traceback（吞 BrokenPipe/ConnectionReset/ConnectionAborted，同 console.py:155-158）",
+                                   "中继权威：收到面板第一帧后 relayed=true，停轮询并丢弃在途应答——先前正是这个竞态把递帧覆盖回「无读数」（已修，测试台每秒递帧实测七格全绿）",
+                                   "安全不再依赖 URL：只接受 event.source === window.parent 的消息；?parent= 仅是额外收紧",
+                                   "离线：>3 s 无新帧降透明+黄灯+横幅「读数过期 N s」+时钟冻结；available:false 时清成 — 并写明原因",
+                                   "已知不一致：板端会话在你们手里，KISS 只是另一条路；KISS 没开时面板有值、投影写「无读数」",
                                    "未验证：真机在线时 state.policy / state.safety.* 的实际取值"
                                ],
                       "asks":  [
-                                   "请复核 abort 是否消失（页面 ABORT_MS=4000 > 服务端 1.5s；失败走 2s 负缓存，暖调 24 ms）",
-                                   "收到父源 origin http://127.0.0.1:17788；若要由面板 postMessage 递帧，我把 ?parent= 从 * 收紧到它，但既定 URL 不带 query，需你侧把 URL 改成 ...?parent=http%3A%2F%2F127.0.0.1%3A17788",
+                                   "推荐改用面板递帧（按构造与面板同源同值，KISS 退为兜底），片段见 docs/design/microduck-projection-spec.md §5；渲染后每 1 s postMessage 一次即可",
+                                   "若暂不递帧：面板会继续显示「无读数：KISS 未连接」，这是真实的，不是故障",
+                                   "abort 已从架构层修掉（不再靠抬高超时）；重载 World 后若仍有 ERR_ABORTED，请把控制台原文给我",
                                    "真机在线时回填 state.policy / state.safety.* 实际取值（映射未经真机验证）"
                                ]
                   },
     "pendingBoth":  [
-                        "投影页接上：已完成（solver 设 URL、重启、截图）",
+                        "投影页接上：已完成（solver 设 URL、重启、截图；鸭子侧已从访问日志复核嵌入）",
                         "鸭子在线时：solver 补 startup(held:true) 真机验证；microduck 提供现场条件",
                         "microduck 修 state.json 的 abort 表达（建议 available:false）——已修：鸭子仓 0b6ac0d，2026-12-11 23:45",
+                        "待定：投影数据面是否统一为「面板递帧」（鸭子侧建议是；KISS 代理保留为兜底）",
                         "任何一方改契约，先写进 contracts 并标注 at"
                     ]
 }
