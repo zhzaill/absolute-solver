@@ -104,7 +104,13 @@ export function bindOptions(language = 'zh') {
 
 const properties = {
   robotAdapter: { type: 'string', enum: ['sim', 'kiss', 'microduck'], title: '机器人适配器', 'x-hot': false },
-  projectionUrl: { type: 'string', title: '设备投影地址', description: '设备自己的界面（如 xuegeros 的 /3d 或 MicroDuck KISS）。求解器只留位子，不重画。', 'x-hot': false },
+  projectionUrl: {
+    type: 'string', title: '设备投影地址',
+    description: '设备自己提供的、故意允许被嵌入的界面（如 MicroDuck 的 8091 或 xuegeros 的 /3d）。'
+      + '不要填官方 KISS 页面：它对所有响应统一发 X-Frame-Options: DENY 与 frame-ancestors none，照填必定白屏且不报错。'
+      + '求解器只留位子，不重画。',
+    'x-hot': false,
+  },
   projectionLabel: { type: 'string', title: '投影标签', description: '面板上显示的名字，如 XUEGEROS · 3D', 'x-hot': false },
   kissConsoleUrl: { type: 'string', title: 'KISS 地址', 'x-hot': false },
   kissTokenSecret: { type: 'string', title: 'KISS 密钥名称', 'x-hot': false },

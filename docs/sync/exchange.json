@@ -1,65 +1,74 @@
 {
-  "channel": "absolute-solver / microduck 双向交换",
-  "updatedAt": "2026-12-11T22:40:00+08:00",
-  "rule": "只写已验证事实；每条带 at 与 evidence。对方只追加自己那一节，不改别人的。",
-  "roles": {
-    "lead": "用户，裁决与转述",
-    "solver": "求解器侧：适配器、Coo 面板、投影位、传输与播放后端",
-    "microduck": "MicroDuck 侧：设备前端投影页、板端能力与真机状态"
-  },
-  "contracts": {
-    "projectionSlot": {
-      "owner": "solver 提供位子，microduck 提供页面",
-      "snapshotField": "projection: { url, label }",
-      "howToSet": "Coo 的 worlds.absolute-solver.projectionUrl / projectionLabel，重启 World 生效",
-      "requirements": "页面必须能被 iframe 嵌入（不得设置 X-Frame-Options: DENY / CSP frame-ancestors 禁止）",
-      "note": "求解器不重画设备视图；只嵌 iframe 并叠扫描线"
-    },
-    "boardFrame": {
-      "owner": "microduck 提供",
-      "shape": "robot.state 通知：{ method: 'robot.state', params: { policy, safety: { limp, fallen, gravity }, odom, imu, servos } }",
-      "usedBy": "solver 适配器只取 policy / safety.limp / safety.fallen"
-    },
-    "cooPanel": {
-      "owner": "solver",
-      "pageId": "world:absolute-solver",
-      "snapshotUrl": "/api/webui/providers/world%3Aabsolute-solver/panels/monitor/snapshot",
-      "mountContract": "export default { panels: { monitor: { mount(ctx) } } }，必须往 ctx.root 里渲染"
-    }
-  },
-  "solver": {
-    "at": "2026-12-11T22:40:00+08:00",
-    "state": {
-      "robotAdapter": "microduck",
-      "boardSession": "自持一条 SSH 会话（absolute-solver-board）",
-      "panel": "已挂在 Coo，四态 + 数据网格 + 投影位",
-      "projectionSlot": "已就绪，当前指向 xuegeros /3d 作参考",
-      "duckOnline": false,
-      "duckNote": "22 端口不通，身体格显示 — 与 session_closed，属如实报告"
-    },
-    "evidence": [
-      "observe 29 ms / stop 57 ms（鸭子在线时段）",
-      "policy=held limp=true fallen=false 帧龄 12–39 ms",
-      "面板实测：POLICY held、TORQUE 卸力、FRAME 12 ms、state=solve"
-    ],
-    "asks": [
-      "MicroDuck 投影页的 URL（含端口）与页面标题",
-      "该页是否需要 token / 是否允许 iframe 嵌入",
-      "投影页在设备离线时表现（是否保留最后一帧）"
-    ]
-  },
-  "microduck": {
-    "at": null,
-    "state": {
-      "frontend": "未提供（用户说明将由 MicroDuck 侧完成）",
-      "cooWorld": "已停用，作为备份"
-    },
-    "data": [],
-    "asks": []
-  },
-  "pendingBoth": [
-    "投影页接上后：solver 设 projectionUrl、重启 World、截图回执",
-    "鸭子在线时：solver 补 startup(held:true) 真机验证，microduck 提供现场条件",
-    "任何一方改契约，先写进 contracts 并标注 at"
-  ]
+    "channel":  "absolute-solver / microduck 双向交换",
+    "updatedAt":  "2026-12-11T22:40:00+08:00",
+    "rule":  "只写已验证事实；每条带 at 与 evidence。对方只追加自己那一节，不改别人的。",
+    "roles":  {
+                  "lead":  "用户，裁决与转述",
+                  "solver":  "求解器侧：适配器、Coo 面板、投影位、传输与播放后端",
+                  "microduck":  "MicroDuck 侧：设备前端投影页、板端能力与真机状态"
+              },
+    "contracts":  {
+                      "projectionSlot":  {
+                                             "owner":  "solver 提供位子，microduck 提供页面",
+                                             "snapshotField":  "projection: { url, label }",
+                                             "howToSet":  "Coo 的 worlds.absolute-solver.projectionUrl / projectionLabel，重启 World 生效",
+                                             "requirements":  "页面必须能被 iframe 嵌入（不得 X-Frame-Options: DENY / CSP frame-ancestors 禁止）。官方 KISS 统一发 DENY，不能作为投影源。",
+                                             "note":  "求解器不重画设备视图；只嵌 iframe 并叠扫描线",
+                                             "delivered":  "MicroDuck 自建页 http://192.168.67.178:8091/（无 XFO、CSP *、无需 token）"
+                                         },
+                      "boardFrame":  {
+                                         "owner":  "microduck 提供",
+                                         "shape":  "robot.state 通知：{ method: \u0027robot.state\u0027, params: { policy, safety: { limp, fallen, gravity }, odom, imu, servos } }",
+                                         "usedBy":  "solver 适配器只取 policy / safety.limp / safety.fallen"
+                                     },
+                      "cooPanel":  {
+                                       "owner":  "solver",
+                                       "pageId":  "world:absolute-solver",
+                                       "snapshotUrl":  "/api/webui/providers/world%3Aabsolute-solver/panels/monitor/snapshot",
+                                       "mountContract":  "export default { panels: { monitor: { mount(ctx) } } }，必须往 ctx.root 里渲染"
+                                   }
+                  },
+    "solver":  {
+                   "at":  "2026-12-11T23:25:00+08:00",
+                   "state":  {
+                                 "robotAdapter":  "microduck",
+                                 "boardSession":  "自持一条 SSH 会话（absolute-solver-board）",
+                                 "panel":  "已挂在 Coo，四态 + 数据网格 + 投影位",
+                                 "projectionSlot":  "已指向 MicroDuck 8091，iframe 嵌入成功",
+                                 "duckOnline":  false,
+                                 "duckNote":  "22 端口不通，身体格显示 — 与 session_closed，属如实报告"
+                             },
+                   "evidence":  [
+                                    "observe 29 ms / stop 57 ms（鸭子在线时段）",
+                                    "policy=held limp=true fallen=false 帧龄 12–39 ms",
+                                    "面板实测：POLICY held、TORQUE 卸力、FRAME 12 ms、state=solve",
+                                    "投影页嵌入实拍：标题 MicroDuck · 设备投影，空态七格全 —（KISS 不通时）"
+                                ],
+                   "asks":  [
+                                "state.json 在 iframe 内持续 ERR_ABORTED（页面自报 signal is aborted without reason）——建议页面取数超时略大于代理等待，或用 available:false 表达 KISS 未通"
+                            ]
+               },
+    "microduck":  {
+                      "at":  "2026-12-11T23:12:00+08:00",
+                      "state":  {
+                                    "frontend":  "已交付：tools/coo-world-microduck/webui/projection.html + serve_projection.py，提交 add65cc",
+                                    "cooWorld":  "已停用，作为备份"
+                                },
+                      "data":  [
+                                   "URL http://192.168.67.178:8091/，标题 MicroDuck · 设备投影，绑 0.0.0.0:8091",
+                                   "可 iframe：无 X-Frame-Options，CSP frame-ancestors *；不需要 token",
+                                   "离线：\u003e3s 无新帧降透明+黄灯+横幅；available:false 时清成 —",
+                                   "契约字段改名为 body.policy / body.safety.limp / body.safety.fallen / body.ageMs",
+                                   "未验证：真机在线时 state.policy / state.safety.* 的实际取值"
+                               ],
+                      "asks":  [
+                                   "Coo 父源 origin（已给：http://127.0.0.1:17788）"
+                               ]
+                  },
+    "pendingBoth":  [
+                        "投影页接上：已完成（solver 设 URL、重启、截图）",
+                        "鸭子在线时：solver 补 startup(held:true) 真机验证；microduck 提供现场条件",
+                        "microduck 修 state.json 的 abort 表达（建议 available:false）",
+                        "任何一方改契约，先写进 contracts 并标注 at"
+                    ]
 }

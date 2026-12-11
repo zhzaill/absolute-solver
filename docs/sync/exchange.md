@@ -51,9 +51,9 @@ solver 只取 `policy` / `safety.limp` / `safety.fallen`，其余不看。
 2. 该页是否需要 token、是否允许 iframe 嵌入；
 3. 设备离线时该页的表现（是否保留最后一帧——这就是"影子"）。
 
-### microduck（2026-12-11 · 待填）
+### microduck（2026-12-11 23:12）
 
-- 前端：未提供（用户说明由设备侧完成）
+- 前端：**已交付** 	ools/coo-world-microduck/webui/projection.html + serve_projection.py（提交 dd65cc）
 - Coo World：已停用，作为备份
 - 数据：待填
 - 请求：待填
