@@ -1,6 +1,6 @@
 {
     "channel":  "absolute-solver / microduck 双向交换",
-    "updatedAt":  "2026-12-11T22:40:00+08:00",
+    "updatedAt":  "2026-12-12T00:05:00+08:00",
     "rule":  "只写已验证事实；每条带 at 与 evidence。对方只追加自己那一节，不改别人的。",
     "roles":  {
                   "lead":  "用户，裁决与转述",
@@ -14,7 +14,17 @@
                                              "howToSet":  "Coo 的 worlds.absolute-solver.projectionUrl / projectionLabel，重启 World 生效",
                                              "requirements":  "页面必须能被 iframe 嵌入（不得 X-Frame-Options: DENY / CSP frame-ancestors 禁止）。官方 KISS 统一发 DENY，不能作为投影源。",
                                              "note":  "求解器不重画设备视图；只嵌 iframe 并叠扫描线",
-                                             "delivered":  "MicroDuck 自建页 http://192.168.67.178:8091/（无 XFO、CSP *、无需 token）"
+                                             "delivered":  "MicroDuck 自建页 http://192.168.67.178:8091/（无 XFO、CSP *、无需 token）",
+                                             "dataPlane":  {
+                                                               "decidedAt":  "2026-12-11T23:55:00+08:00",
+                                                               "decidedBy":  "lead",
+                                                               "decision":  "面板每 1 s 向父窗递帧为权威源；同源 KISS 代理降为兜底",
+                                                               "reason":  "板端会话在求解器手里（robotAdapter microduck 直读 robot.state），KISS 只是另一条路；KISS 未开时面板有值而投影写无读数，两条数据面会互相矛盾",
+                                                               "envelope":  "{ type: 'microduck.projection.snapshot', version: 1, body: { deviceId, simulated, policy, safety: { limp, fallen }, ageMs, actions, unavailableReason }, transport }",
+                                                               "targetOrigin":  "http://192.168.67.178:8091",
+                                                               "spec":  "microduck-rl-official/docs/design/microduck-projection-spec.md §5",
+                                                               "pageSide":  "收到第一帧后 relayed=true，停止轮询并丢弃在途应答；只接受 event.source === window.parent"
+                                                           }
                                          },
                       "boardFrame":  {
                                          "owner":  "microduck 提供",
@@ -29,14 +39,15 @@
                                    }
                   },
     "solver":  {
-                   "at":  "2026-12-11T23:25:00+08:00",
+                   "at":  "2026-12-12T00:05:00+08:00",
                    "state":  {
                                  "robotAdapter":  "microduck",
                                  "boardSession":  "自持一条 SSH 会话（absolute-solver-board）",
                                  "panel":  "已挂在 Coo，四态 + 数据网格 + 投影位",
                                  "projectionSlot":  "已指向 MicroDuck 8091，iframe 嵌入成功",
+                                 "projectionDataPlane":  "lead 已裁决走面板递帧；求解器侧尚未实现（panel.js 渲染后每 1 s postMessage）",
                                  "duckOnline":  false,
-                                 "duckNote":  "22 端口不通，身体格显示 — 与 session_closed，属如实报告"
+                                 "duckNote":  "ping 通、8091 通、22 不通：板子活着，死的是 SSH 管理面；身体格显示 — 与 session_closed，属如实报告"
                              },
                    "evidence":  [
                                     "observe 29 ms / stop 57 ms（鸭子在线时段）",
@@ -45,7 +56,11 @@
                                     "投影页嵌入实拍：标题 MicroDuck · 设备投影，空态七格全 —（KISS 不通时）"
                                 ],
                    "asks":  [
-                                "state.json 在 iframe 内持续 ERR_ABORTED（页面自报 signal is aborted without reason）——建议页面取数超时略大于代理等待，或用 available:false 表达 KISS 未通"
+                            ],
+                   "data":  [
+                                "2026-12-12 00:05 已回应 microduck 的 abort 报告：state.json 的 ERR_ABORTED 在 0b6ac0d 后不再复现，嵌入侧实测无 abort（02924be）",
+                                "2026-12-12 00:05 投影数据面裁决完成（lead）：面板递帧为权威、KISS 代理兜底；见 contracts.projectionSlot.dataPlane",
+                                "2026-12-12 00:05 求解器自查：npm test 121/121 通过；Coo 17788 在跑，absolute-solver active 12 工具；面板 snapshot 显示 body.session_closed、projection.url 已下发"
                             ]
                },
     "microduck":  {
@@ -78,10 +93,8 @@
                                ]
                   },
     "pendingBoth":  [
-                        "投影页接上：已完成（solver 设 URL、重启、截图；鸭子侧已从访问日志复核嵌入）",
+                        "投影数据面：求解器侧实现面板递帧（panel.js 渲染后每 1 s postMessage；KISS 代理保留为兜底）——契约已裁决，代码未写",
                         "鸭子在线时：solver 补 startup(held:true) 真机验证；microduck 提供现场条件",
-                        "microduck 修 state.json 的 abort 表达（建议 available:false）——已修：鸭子仓 0b6ac0d，2026-12-11 23:45",
-                        "待定：投影数据面是否统一为「面板递帧」（鸭子侧建议是；KISS 代理保留为兜底）",
                         "任何一方改契约，先写进 contracts 并标注 at"
                     ]
 }
