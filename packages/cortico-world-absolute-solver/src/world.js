@@ -223,6 +223,26 @@ export class AbsoluteSolverWorld extends DeviceWorldRuntime {
     }, ...deviceTools, ...robotTools(this)];
   }
 
+  /**
+   * The hub's own snapshot plus whatever the body adapter says about itself. The panel reads
+   * this; it never wraps a message or a device call.
+   */
+  monitorSnapshot() {
+    const base = super.monitorSnapshot();
+    let body = null;
+    try {
+      const descriptor = this.adapterRegistry.descriptor();
+      body = descriptor ? {
+        deviceId: descriptor.deviceId ?? null,
+        simulated: descriptor.simulated === true,
+        unavailableReason: descriptor.unavailableReason ?? null,
+        actions: Array.isArray(descriptor.actions) ? descriptor.actions.map((action) => action.name) : [],
+        state: descriptor.state ?? null,
+      } : null;
+    } catch { /* a broken adapter must not break the monitor */ }
+    return { ...base, body };
+  }
+
   webUi() {
     const projectionUrl = directoryUrl(this.cfg);
     const devices = super.webUi();

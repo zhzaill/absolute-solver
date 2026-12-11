@@ -161,7 +161,7 @@ export function createMicroduckBoardAdapter(options = {}) {
         deviceType: 'microduck',
         simulated: false,
         unavailableReason: blocked,
-        actions: [{ name: 'play_motion', parameters: { name: NAMED_SKILLS } }, { name: 'stop' }, { name: 'observe' }],
+        actions: [{ name: 'play_motion', parameters: { name: NAMED_SKILLS } }, { name: 'stop' }, { name: 'startup' }, { name: 'observe' }],
         state: { ...last },
       };
     },
@@ -180,6 +180,22 @@ export function createMicroduckBoardAdapter(options = {}) {
           return { accepted: result.exit_code === 0, callId, simulated: false,
             reason: result.exit_code === 0 ? null : (result.stderr || 'stop_refused'),
             command: result.command };
+        }
+        if (action === 'startup') {
+          // The same two board commands as the duck's own startup tool: power on, then hand over.
+          if (args?.held !== true) {
+            return { accepted: false, reason: 'init has no balance; hold the duck or set it seated, then retry with held: true', callId, simulated: false };
+          }
+          const init = await session.run('robotctl robot init');
+          if (init.exit_code !== 0) {
+            return { accepted: false, reason: init.stderr || 'init_failed', callId, simulated: false, step: 'init' };
+          }
+          const enable = await session.run('robotctl robot enable');
+          return {
+            accepted: enable.exit_code === 0,
+            reason: enable.exit_code === 0 ? null : (enable.stderr || 'enable_failed'),
+            callId, simulated: false, step: enable.exit_code === 0 ? null : 'enable',
+          };
         }
         if (action === 'play_motion') {
           const name = typeof args?.name === 'string' ? args.name : '';
