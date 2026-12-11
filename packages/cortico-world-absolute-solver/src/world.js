@@ -152,8 +152,8 @@ export class AbsoluteSolverWorld extends DeviceWorldRuntime {
       'absolute-solver.status': this.last.status === 'online'
         ? `${this.last.services.length} 项服务目录可读，最近检查 ${this.last.checkedAt || '未知'}`
         : this.last.error || '尚未读取服务目录',
-      'absolute-solver.access': this.last
-        ? `最近访问 ${this.last.targetService || '服务'}@${this.last.targetHostId || this.cfg?.targetHostId || 'unknown'}：${this.last.status}，到期 ${this.last.expiresAtMs || 'unknown'}`
+      'absolute-solver.access': this.access.last
+        ? `最近访问 ${this.access.last.targetService || '服务'}@${this.access.last.targetHostId || this.cfg?.targetHostId || 'unknown'}：${this.access.last.status}，到期 ${this.access.last.expiresAtMs || 'unknown'}`
         : '当前没有已知的一次性访问请求。',
       'absolute-solver.environment': this.visit.last
         ? JSON.stringify(this.visit.last)
