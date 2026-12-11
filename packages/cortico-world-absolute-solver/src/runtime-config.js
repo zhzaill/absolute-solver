@@ -26,6 +26,10 @@ export const DEVICE_DEFAULTS = {
   kissTokenSecret: 'MICRODUCK_PERFORMANCE_TOKEN',
   kissProfileId: '',
   kissPhysical: false,
+  // 设备自己的投影界面：求解器不画它，只把位子留出来并给出门牌。
+  // 例：xuegeros 的 http://127.0.0.1:18112/3d 或 MicroDuck 的 KISS 8090。
+  projectionUrl: '',
+  projectionLabel: '',
   // 求解器自己持有板端连接时用（robotAdapter: 'microduck'）：一条 SSH 会话，无插件在中间。
   microduckHost: '',
   microduckUser: 'radxa',
@@ -99,7 +103,9 @@ export function bindOptions(language = 'zh') {
 }
 
 const properties = {
-  robotAdapter: { type: 'string', enum: ['sim', 'kiss'], title: '机器人适配器', 'x-hot': false },
+  robotAdapter: { type: 'string', enum: ['sim', 'kiss', 'microduck'], title: '机器人适配器', 'x-hot': false },
+  projectionUrl: { type: 'string', title: '设备投影地址', description: '设备自己的界面（如 xuegeros 的 /3d 或 MicroDuck KISS）。求解器只留位子，不重画。', 'x-hot': false },
+  projectionLabel: { type: 'string', title: '投影标签', description: '面板上显示的名字，如 XUEGEROS · 3D', 'x-hot': false },
   kissConsoleUrl: { type: 'string', title: 'KISS 地址', 'x-hot': false },
   kissTokenSecret: { type: 'string', title: 'KISS 密钥名称', 'x-hot': false },
   kissProfileId: { type: 'string', title: 'KISS 现场 profile ID', 'x-hot': false },

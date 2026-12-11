@@ -64,7 +64,29 @@ export default {
           foot.className = 'as-foot';
           foot.textContent = '等待第一帧…';
 
-          root.append(head, grid, foot);
+          const terminal = document.createElement('div');
+          terminal.className = 'as-terminal';
+          terminal.append(head, grid, foot);
+
+          // Reserved slot for the device's own projection. The solver never redraws it; when a
+          // URL is configured the device's page is embedded and left to speak for itself.
+          const projection = document.createElement('div');
+          projection.className = 'as-projection';
+          const projectionHead = document.createElement('div');
+          projectionHead.className = 'as-projection-head';
+          projectionHead.textContent = '投影';
+          const frame = document.createElement('iframe');
+          frame.className = 'as-frame';
+          frame.loading = 'lazy';
+          frame.referrerPolicy = 'no-referrer';
+          const placeholder = document.createElement('div');
+          placeholder.className = 'as-placeholder';
+          placeholder.textContent = '未配置设备投影';
+          projection.append(projectionHead, frame, placeholder);
+
+          root.append(terminal, projection);
+
+          let projectionUrl = '';
 
           let timer = null;
           let disposed = false;
@@ -79,6 +101,21 @@ export default {
             badgeText.textContent = LABEL[state] ?? state;
             badge.setAttribute('aria-label', `运行状态：${LABEL[state] ?? state}`);
             clock.textContent = String(snapshot?.at ?? '').slice(11, 19);
+            const nextUrl = String(snapshot?.projection?.url ?? '');
+            if (nextUrl !== projectionUrl) {
+              projectionUrl = nextUrl;
+              if (nextUrl) {
+                frame.src = nextUrl;
+                frame.hidden = false;
+                placeholder.hidden = true;
+                projectionHead.textContent = snapshot?.projection?.label || '投影';
+              } else {
+                frame.removeAttribute('src');
+                frame.hidden = true;
+                placeholder.hidden = false;
+                projectionHead.textContent = '投影';
+              }
+            }
             const transport = snapshot?.transport ?? {};
             const phase = snapshot?.phase ?? {};
             const running = Array.isArray(phase.running) ? phase.running : [];

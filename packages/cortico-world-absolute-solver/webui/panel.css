@@ -7,7 +7,9 @@
   --as-bad: #ff6b5a;
   --as-bg: #060a08;
   position: relative;
-  min-height: 260px;
+  display: flex;
+  flex-direction: column;
+  min-height: 520px;
   padding: 14px 16px 12px;
   border-radius: 10px;
   border: 1px solid #163528;
@@ -19,6 +21,58 @@
   font: 12px/1.5 "Cascadia Mono", "Consolas", "SFMono-Regular", monospace;
   letter-spacing: .02em;
   overflow: hidden;
+}
+.as-terminal { position: relative; flex: none; }
+
+/* The projection slot: the device's own page, framed. It keeps its last frame when the
+   device goes quiet — that is the "shadow" — and the grid is drawn over it, not instead of it. */
+.as-projection {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 260px;
+  margin-top: 10px;
+  border: 1px solid #1d3d2e;
+  border-radius: 8px;
+  overflow: hidden;
+  background: rgba(4, 8, 6, .65);
+}
+.as-projection-head {
+  position: absolute;
+  top: 0; left: 0;
+  z-index: 2;
+  padding: 2px 8px;
+  font-size: 11px;
+  letter-spacing: .12em;
+  color: var(--as-dim);
+  background: rgba(6, 10, 8, .78);
+  border-right: 1px solid #1d3d2e;
+  border-bottom: 1px solid #1d3d2e;
+  border-bottom-right-radius: 6px;
+}
+.as-frame {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  filter: saturate(.85) brightness(.92);
+}
+.as-monitor .as-projection::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    repeating-linear-gradient(180deg, rgba(160, 255, 210, .035) 0 1px, transparent 1px 3px);
+}
+.as-placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--as-dim);
+  letter-spacing: .1em;
 }
 /* scanlines + faint grid: the background watermark, kept under the data */
 .as-monitor::before {

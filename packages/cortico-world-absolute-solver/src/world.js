@@ -242,7 +242,15 @@ export class AbsoluteSolverWorld extends DeviceWorldRuntime {
         state: descriptor.state ?? null,
       } : null;
     } catch { /* a broken adapter must not break the monitor */ }
-    return { ...base, body };
+    return {
+      ...base,
+      body,
+      // The device's own projection is embedded, not redrawn: the solver only reserves the slot.
+      projection: {
+        url: String(this.value('projectionUrl') || ''),
+        label: String(this.value('projectionLabel') || ''),
+      },
+    };
   }
 
   webUi() {
