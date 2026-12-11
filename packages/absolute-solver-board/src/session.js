@@ -34,6 +34,10 @@ export class BoardSession {
     this.source = deps.agentSource ?? (() => readFile(new URL('./board_agent.py', import.meta.url), 'utf8'));
     // A walk helper belongs to whichever device package has one; this transport only forwards it.
     this.walkSource = deps.walkSource ?? null;
+    // The board player is this package's own: audio segments are a board capability, not a
+    // device-specific one.
+    this.playSource = deps.playSource ?? (() => readFile(new URL('./duck_player.py', import.meta.url), 'utf8'));
+    this.playLoaded = false;
     this.walkLoaded = false;
     this.walks = new Map();
     this.child = null;
@@ -50,6 +54,33 @@ export class BoardSession {
     this.retryDelayMs = Number(deps.retryDelayMs) || 15000;
   }
 
+  /** Give the agent the board player's source once; audio segments then run through it. */
+  async loadPlay() {
+    if (!this.playSource || !this.available()) return false;
+    const source = await this.playSource();
+    const reply = await this.request('load-play', { source }, { timeoutMs: 15000 });
+    this.playLoaded = reply.ok === true;
+    if (!this.playLoaded) this.lastError = reply.error ?? 'play_source_rejected';
+    return this.playLoaded;
+  }
+
+  /**
+   * Play one WAV segment on the board and return the player's own receipt.
+   * `wav` is a Buffer; the board decides the device and gain.
+   */
+  async play(wav, { device, gain, timeoutMs = 30000 } = {}) {
+    if (!this.available()) return { ok: false, error: 'session_not_started' };
+    if (!this.playLoaded) await this.loadPlay();
+    if (!this.playLoaded) return { ok: false, error: this.lastError ?? 'play_source_not_loaded' };
+    const payload = Buffer.isBuffer(wav) ? wav.toString('base64') : Buffer.from(String(wav), 'base64').toString('base64');
+    return this.request('play', {
+      wav: payload,
+      ...(device ? { device } : {}),
+      ...(typeof gain === 'number' ? { gain } : {}),
+      timeout_ms: timeoutMs,
+    }, { timeoutMs: timeoutMs + 10000 });
+  }
+
   /** Start the session; resolves true when the agent said hello. Idempotent. */
   ensure() {
     if (this.hello && !this.closed) return Promise.resolve(true);
@@ -59,6 +90,7 @@ export class BoardSession {
     this.starting = this.open().then((ok) => {
       this.starting = null;
       if (ok && this.walkSource) void this.loadWalk();
+      if (ok && this.playSource) void this.loadPlay();
       return ok;
     }, (error) => {
       this.starting = null;
@@ -76,6 +108,7 @@ export class BoardSession {
     this.hello = null;
     this.buffer = '';
     this.walkLoaded = false;
+    this.playLoaded = false;
     for (const [id, waiter] of this.pending) {
       this.pending.delete(id);
       clearTimeout(waiter.timer);

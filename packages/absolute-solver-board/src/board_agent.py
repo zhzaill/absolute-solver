@@ -10,8 +10,11 @@
 # It deliberately shells out to the same `robotctl` commands the SSH path runs: the bytes
 # stay the board's own, so the two transports cannot drift in behaviour.
 
+import base64
+import binascii
 import json
 import socket
+import struct
 import subprocess
 import sys
 import threading
@@ -26,6 +29,9 @@ OUT_LOCK = threading.Lock()
 # The walk helper's own source, sent by the Node side once after hello. It runs as a child
 # process per intent, exactly as the one-shot SSH path does, so the safety logic is identical.
 WALK_SOURCE = None
+# The board-side player's own source, sent once the same way. Audio segments are handed to it
+# as one length-prefixed WAV each, exactly as the standalone relay does.
+PLAY_SOURCE = None
 
 
 class State:
@@ -101,8 +107,75 @@ def reply(payload):
         sys.stdout.flush()
 
 
+def play_once(request):
+    """One WAV segment through the board player; returns that player's own receipt.
+
+    The player is a child process per segment: its own frame protocol stays byte-identical to
+    the standalone relay, and a wedged segment cannot poison the next one.
+    """
+    if not PLAY_SOURCE:
+        return {"ok": False, "error": "play_source_not_loaded"}
+    payload = request.get("wav")
+    if not isinstance(payload, str) or not payload:
+        return {"ok": False, "error": "missing_wav"}
+    try:
+        wav = base64.b64decode(payload, validate=True)
+    except (binascii.Error, ValueError):
+        return {"ok": False, "error": "invalid_wav_encoding"}
+    if not 1 <= len(wav) <= 8 * 1024 * 1024:
+        return {"ok": False, "error": "wav_out_of_range", "bytes": len(wav)}
+
+    argv = [sys.executable, "-u", "-c", PLAY_SOURCE]
+    device = request.get("device")
+    if isinstance(device, str) and device:
+        argv += ["--device", device]
+    aplay = request.get("aplay")
+    if isinstance(aplay, str) and aplay:
+        argv += ["--aplay", aplay]
+    gain = request.get("gain")
+    if isinstance(gain, (int, float)) and 0 < gain <= 1:
+        argv += ["--gain", repr(float(gain))]
+
+    started = time.monotonic()
+    process = None
+    try:
+        process = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                   stderr=subprocess.PIPE)
+        process.stdin.write(struct.pack("<I", len(wav)) + wav)
+        process.stdin.close()
+        line = process.stdout.readline()
+        stderr = process.stderr.read() or ""
+        try:
+            code = process.wait(timeout=float(request.get("timeout_ms") or 30000) / 1000.0)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            return {"ok": False, "error": "play_timeout", "bytes": len(wav)}
+        receipt = {}
+        if line.strip():
+            try:
+                receipt = json.loads(line)
+            except ValueError:
+                return {"ok": False, "error": "invalid_player_receipt",
+                        "line": line.strip()[:200], "bytes": len(wav)}
+        return {
+            "ok": True,
+            "receipt": receipt,
+            "bytes": len(wav),
+            "exit_code": code,
+            "stderr": stderr.strip()[:500],
+            "duration_ms": int((time.monotonic() - started) * 1000),
+        }
+    except OSError as error:
+        return {"ok": False, "error": "%s: %s" % (type(error).__name__, error)}
+    finally:
+        if process and process.poll() is None:
+            try:
+                process.kill()
+            except OSError:
+                pass
+
+
 def start_walk(request, ident):
-    """Run one walk intent in the background and stream its events as they arrive."""
     global WALK_SOURCE
     if not WALK_SOURCE:
         reply({"id": ident, "ok": False, "error": "walk_source_not_loaded"})
@@ -225,6 +298,16 @@ def main():
                     reply({"id": ident, "ok": True, "bytes": len(source)})
             elif op == "walk":
                 start_walk(request, ident)
+            elif op == "load-play":
+                source = request.get("source")
+                if not isinstance(source, str) or not source.strip():
+                    reply({"id": ident, "ok": False, "error": "missing_source"})
+                else:
+                    globals()["PLAY_SOURCE"] = source
+                    reply({"id": ident, "ok": True, "bytes": len(source)})
+            elif op == "play":
+                outcome = play_once(request)
+                reply(dict(outcome, id=ident))
             elif op == "quit":
                 reply({"id": ident, "ok": True})
                 state.close()

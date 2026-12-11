@@ -5,7 +5,11 @@
   "license": "MIT",
   "type": "module",
   "main": "./src/session.js",
-  "exports": { ".": "./src/session.js", "./package.json": "./package.json" },
+  "exports": {
+    ".": "./src/session.js",
+    "./playback": "./src/playback.js",
+    "./package.json": "./package.json"
+  },
   "files": ["src"],
   "engines": { "node": ">=22" },
   "keywords": ["absolute-solver", "board", "ssh", "transport", "robotctl"]
