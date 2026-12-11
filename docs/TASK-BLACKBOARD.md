@@ -58,8 +58,8 @@
 
 | 文件 | 用途 |
 |---|---|
-| `artifacts/sync/exchange.json` | 机器可读：契约、双方状态、asks、共同待办 |
-| `artifacts/sync/exchange.md` | 人读：同一份内容 |
+| `docs/sync/exchange.json` | 机器可读：契约、双方状态、asks、共同待办 |
+| `docs/sync/exchange.md` | 人读：同一份内容 |
 
 规则：
 
