@@ -98,56 +98,57 @@
 .as-title { color: #cdf5e2; font-weight: 600; letter-spacing: .14em; }
 .as-clock { margin-left: auto; color: var(--as-dim); font-variant-numeric: tabular-nums; }
 
-/* Corner badge: the same four states, smaller, always readable next to the numbers. */
+/* Corner badge: the same mark, smaller, always readable next to the numbers. */
 .as-badge {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   margin-left: 10px;
-  padding: 2px 8px;
+  padding: 2px 9px 2px 6px;
   border-radius: 999px;
   border: 1px solid #1d3d2e;
   color: var(--as-dim);
   letter-spacing: .08em;
 }
-.as-badge-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--as-dim);
-  box-shadow: 0 0 0 0 transparent;
-  transition: background-color .2s ease, box-shadow .2s ease;
-}
+.as-badge-icon { display: inline-flex; width: 15px; height: 15px; }
+.as-badge-icon svg { width: 100%; height: 100%; display: block; }
 .as-badge[data-state="solve"] { color: var(--as-amber); border-color: rgba(240, 195, 106, .5); }
-.as-badge[data-state="solve"] .as-badge-dot { background: var(--as-amber); box-shadow: 0 0 6px rgba(240, 195, 106, .7); }
 .as-badge[data-state="dispatch"] { color: var(--as-ink); border-color: rgba(159, 227, 193, .5); }
-.as-badge[data-state="dispatch"] .as-badge-dot { background: var(--as-ink); box-shadow: 0 0 7px rgba(159, 227, 193, .8); }
 .as-badge[data-state="hold"] { color: var(--as-bad); border-color: rgba(255, 107, 90, .55); }
-.as-badge[data-state="hold"] .as-badge-dot { background: var(--as-bad); box-shadow: 0 0 0 3px rgba(255, 107, 90, .18); }
 
-/* The mark: four states, colour + ring, no animation loops that imply activity. */
+/* The mark: the shape itself, stroked in the state colour. No border, no filler ring — the
+   geometry is the signal (trident = outward action, badge = internal work). */
 .as-mark {
-  width: 18px;
-  height: 18px;
+  display: inline-flex;
+  width: 22px;
+  height: 22px;
   flex: none;
-  border-radius: 50%;
-  border: 2px solid var(--as-dim);
-  background: radial-gradient(circle at 50% 50%, rgba(159, 227, 193, .25), transparent 70%);
-  box-shadow: 0 0 0 0 transparent;
-  transition: border-color .2s ease, box-shadow .2s ease, background-color .2s ease;
+  color: var(--as-dim);
+  transition: color .2s ease, filter .2s ease;
 }
-.as-mark[data-state="rest"] { border-color: var(--as-dim); }
-.as-mark[data-state="solve"] {
-  border-color: var(--as-amber);
-  box-shadow: 0 0 10px 0 rgba(240, 195, 106, .55), inset 0 0 6px rgba(240, 195, 106, .35);
-}
-.as-mark[data-state="dispatch"] {
-  border-color: var(--as-ink);
-  box-shadow: 0 0 12px 2px rgba(159, 227, 193, .6);
-}
-.as-mark[data-state="hold"] {
-  border-color: var(--as-bad);
-  box-shadow: 0 0 0 4px rgba(255, 107, 90, .18), 0 0 14px rgba(255, 107, 90, .5);
+.as-mark svg { width: 100%; height: 100%; display: block; }
+.as-mark[data-state="rest"] { color: var(--as-dim); }
+.as-mark[data-state="solve"] { color: var(--as-amber); filter: drop-shadow(0 0 6px rgba(240, 195, 106, .55)); }
+.as-mark[data-state="dispatch"] { color: var(--as-ink); filter: drop-shadow(0 0 7px rgba(159, 227, 193, .6)); }
+.as-mark[data-state="hold"] { color: var(--as-bad); filter: drop-shadow(0 0 8px rgba(255, 107, 90, .6)); }
+
+/* The same shape, blown up and dropped behind everything: the watermark is the mark, not a
+   pattern pretending to be one. It changes with the state because JS rewrites --as-mark. */
+.as-monitor::after {
+  content: "";
+  position: absolute;
+  right: -6%;
+  bottom: -12%;
+  width: 58%;
+  aspect-ratio: 1;
+  background-image: var(--as-mark, none);
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: contain;
+  opacity: .07;
+  mix-blend-mode: screen;
+  pointer-events: none;
+  transition: opacity .4s ease;
 }
 
 .as-grid {

@@ -6,6 +6,56 @@
 // path: a missed tick only means the numbers are one second older.
 const LABEL = { rest: '静息', solve: '求解', dispatch: '派发', hold: '驻止' };
 
+// The mark's own geometry, drawn at 64×64 and stroked with currentColor so one shape serves
+// the header mark, the corner badge and the background watermark. Coo only serves js/css, so
+// the SVGs travel inline instead of as files.
+const S = 'http://www.w3.org/2000/svg';
+const MARKS = {
+  // 三叉 · 六边形节点
+  rest: `<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round">
+    <path d="M32 8 L54 22 L54 42 L32 56 L10 42 L10 22 Z"/>
+    <path d="M32 32 L32 13 M32 32 L14 23 M32 32 L50 23"/>
+    <circle cx="32" cy="32" r="4.2" fill="currentColor" stroke="none"/>
+  </svg>`,
+  // 徽章 · 轨道网
+  solve: `<svg viewBox="0 0 64 64" fill="none" stroke="currentColor">
+    <circle cx="32" cy="32" r="21" stroke-width="2" opacity=".55"/>
+    <circle cx="32" cy="32" r="13" stroke-width="2" opacity=".85"/>
+    <ellipse cx="32" cy="32" rx="26" ry="9" stroke-width="1.6" opacity=".45" transform="rotate(-32 32 32)"/>
+    <ellipse cx="32" cy="32" rx="26" ry="9" stroke-width="1.6" opacity=".3" transform="rotate(32 32 32)"/>
+    <circle cx="32" cy="32" r="3.6" fill="currentColor" stroke="none"/>
+  </svg>`,
+  // 三叉 · 圆节点 + 外向箭头
+  dispatch: `<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round">
+    <path d="M32 12 L32 38 M32 38 L17 51 M32 38 L47 51"/>
+    <circle cx="32" cy="38" r="5" fill="currentColor" stroke="none"/>
+    <path d="M42 17 L55 10 M50 19 L57 11 M45 9 L55 8" stroke-width="2" opacity=".8"/>
+  </svg>`,
+  // 徽章 · 四块夹板
+  hold: `<svg viewBox="0 0 64 64">
+    <circle cx="32" cy="32" r="20" fill="none" stroke="currentColor" stroke-width="2" opacity=".6"/>
+    <g fill="currentColor">
+      <rect x="9" y="28" width="11" height="8" rx="1.5"/>
+      <rect x="44" y="28" width="11" height="8" rx="1.5"/>
+      <rect x="28" y="9" width="8" height="11" rx="1.5"/>
+      <rect x="28" y="44" width="8" height="11" rx="1.5"/>
+    </g>
+  </svg>`,
+};
+
+function dataUri(svg) {
+  return `url("data:image/svg+xml,${encodeURIComponent(svg.replace(/\s+/g, ' ').trim())}")`;
+}
+
+/** Paints one state into the mark, the badge and the watermark from a single source. */
+function paintState(root, mark, badgeIcon, state) {
+  const svg = MARKS[state] ?? MARKS.rest;
+  mark.innerHTML = svg;
+  badgeIcon.innerHTML = svg;
+  mark.dataset.state = state;
+  root.style.setProperty('--as-mark', dataUri(svg));
+}
+
 function stateOf(snapshot) {
   const phase = snapshot?.phase ?? {};
   const running = Array.isArray(phase.running) ? phase.running : [];
@@ -49,12 +99,12 @@ export default {
           const badge = document.createElement('span');
           badge.className = 'as-badge';
           badge.dataset.state = 'rest';
-          const badgeDot = document.createElement('span');
-          badgeDot.className = 'as-badge-dot';
+          const badgeIcon = document.createElement('span');
+          badgeIcon.className = 'as-badge-icon';
           const badgeText = document.createElement('span');
           badgeText.className = 'as-badge-text';
           badgeText.textContent = LABEL.rest;
-          badge.append(badgeDot, badgeText);
+          badge.append(badgeIcon, badgeText);
           head.append(mark, title, clock, badge);
 
           const grid = document.createElement('div');
@@ -94,9 +144,9 @@ export default {
           const render = (snapshot) => {
             const body = snapshot?.body ?? null;
             const state = stateOf(snapshot);
-            mark.dataset.state = state;
             mark.title = LABEL[state] ?? state;
             mark.setAttribute('aria-label', LABEL[state] ?? state);
+            paintState(root, mark, badgeIcon, state);
             badge.dataset.state = state;
             badgeText.textContent = LABEL[state] ?? state;
             badge.setAttribute('aria-label', `运行状态：${LABEL[state] ?? state}`);
