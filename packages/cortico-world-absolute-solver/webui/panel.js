@@ -103,6 +103,10 @@ export default {
             disposed = true;
             if (timer) clearInterval(timer);
           };
+          // The shell hands us its container: put the panel inside it. Returning the element
+          // as well keeps callers that own the return value working.
+          const host = ctx?.root;
+          if (host && typeof host.replaceChildren === 'function') host.replaceChildren(root);
           return root;
         },
     },
