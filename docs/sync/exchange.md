@@ -21,9 +21,11 @@
 
 **1b. 投影数据面**（2026-12-11 23:55 lead 裁决）
 
-- **面板每 1 s 向父窗递帧为权威源**；同源 KISS 代理降为兜底。
-- 理由：板端会话在求解器手里（`robotAdapter: 'microduck'` 直读 `robot.state`），KISS 只是另一条路；
-  KISS 未开时面板有值、投影写「无读数」，两条数据面会互相矛盾。递帧让投影**按构造**与面板同源同值。
+- **面板每 1 s 向父窗递帧，为唯一权威源**；拿不到帧时按投影页第 6 节显示「读数过期 / 无读数」。
+- **数据面不依赖 KISS，也不把它列为兜底**：KISS 是主机侧官方中控（`8090`），对求解器这条线已无角色
+  （`8dae55a` 停止推荐其为投影源）；其页面内部如何自保属对方实现，不在本契约内。
+- 理由：板端会话在求解器手里（`robotAdapter: 'microduck'` 直读 `robot.state`）。投影页若另走一条数据面，
+  就会出现面板有值而投影写「无读数」——两条数据面互相矛盾。递帧让投影**按构造**与面板同源同值。
 - 信封：`{ type: 'microduck.projection.snapshot', version: 1, body: { deviceId, simulated, policy, safety: { limp, fallen }, ageMs, actions, unavailableReason }, transport }`
 - `targetOrigin`：`http://192.168.67.178:8091`
 - 页面侧：收到第一帧后 `relayed=true`，停轮询并丢弃在途应答；只接受 `event.source === window.parent`
@@ -57,7 +59,7 @@ solver 只取 `policy` / `safety.limp` / `safety.fallen`，其余不看。
 | 投影数据面 | 裁决已落定，**代码未写** | `contracts.projectionSlot.dataPlane` |
 | 鸭子 | ping 通、8091 通、22 不通 | 身体格 `—` 与 `session_closed`，如实报告 |
 
-**求解器待办**：`panel.js` 在渲染 snapshot 后按 §5 信封每 1 s 递一次帧，KISS 代理保留为兜底。
+**求解器待办**：`panel.js` 在渲染 snapshot 后按 §5 信封每 1 s 递一次帧，作为唯一权威源；不依赖 KISS。
 
 ### microduck（2026-12-11 23:12）
 
@@ -71,7 +73,7 @@ solver 只取 `policy` / `safety.limp` / `safety.fallen`，其余不看。
 - [x] 投影页接上：solver 设 URL、重启、截图；鸭子侧已从访问日志复核嵌入
 - [x] abort 表达：鸭子仓 `0b6ac0d` 修掉，求解器侧实测不再复现
 - [x] 投影数据面：lead 裁决为「面板递帧」，契约见上
-- [ ] **求解器实现面板递帧**（`panel.js` 每 1 s postMessage，KISS 代理退兜底）
+- [ ] **求解器实现面板递帧**（`panel.js` 每 1 s postMessage，唯一权威源；不依赖 KISS）
 - [ ] 鸭子在线时：solver 补 `startup(held:true)` 真机验证；microduck 提供现场条件
 - [ ] 任一方改契约：先写进上面「接口契约」节并标时间
 

@@ -15,7 +15,7 @@
 | 真机读数 | 已验证 | 鸭子在线时 `policy=held limp=true fallen=false`，帧龄 12–39 ms；`observe` 29 ms、`stop` 57 ms accepted |
 | Coo 面板 `monitor` | 已挂上 | 复古终端 + 四态标记 + 角落徽章；数据面 `/api/webui/providers/world%3Aabsolute-solver/panels/monitor/snapshot` 可读 |
 | 设备投影位 | **已接上** | 指向 MicroDuck `8091`，iframe 已嵌入并叠扫描线；`projectionUrl` / `projectionLabel` 走 snapshot |
-| 投影数据面 | **裁决：面板递帧** | 每 1 s postMessage 为权威源，KISS 代理退兜底；契约见 `docs/sync/exchange.md` §1b，**求解器代码未写** |
+| 投影数据面 | **裁决：面板递帧** | 每 1 s postMessage 为唯一权威源，无帧则按页面离线规则显示；**不依赖 KISS**（KISS 属对方页面内部实现）；契约见 `docs/sync/exchange.md` §1b，**求解器代码未写** |
 | MicroDuck 前端 | 已交付 | `8091`，无 XFO、CSP `*`、无需 token；离线保留最后一帧并标「读数过期」 |
 | 鸭子 | **半死** | ping 通、8091 通、**22 不通**：板子在、SSH 管理面死 → 身体格 `—` 是如实报告 |
 | `worlds.microduck` | 已停用 | 否则两个 World 抢 robotd 的 `robot.subscribe`，求解器读不到状态 |
@@ -24,7 +24,7 @@
 
 ## 进行中 / 待办
 
-1. **实现面板递帧**：`webui/panel.js` 渲染 snapshot 后按 §5 信封每 1 s 向 iframe `postMessage`，KISS 代理保留为兜底。改完须 bump 版本号并重启 Coo（坑 5）。
+1. **实现面板递帧**：`webui/panel.js` 渲染 snapshot 后按 §5 信封每 1 s 向 iframe `postMessage`，作为唯一权威源；不把 KISS 列为兜底。改完须 bump 版本号并重启 Coo（坑 5）。
 2. **鸭子在线时的收尾验证**：面板 POLICY/TORQUE/FALLEN/FRAME 四项要显示真值；`startup`（`held:true` → `init` → `enable`）真机签收；TTS 真机放音；掉线重连自愈。
 3. **面板填满程度**：投影接上后基本填满；若仍空，考虑把 `DEVICES 0/0` 换成更有意义的项（WSS 下恒为零）。
 4. **prompt 渲染**：Coo 对 `worlds.absolute-solver.envPrompt` 整段不渲染（见坑 3），已静态化；若 Coo 升级再验证。

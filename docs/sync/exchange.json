@@ -18,8 +18,9 @@
                                              "dataPlane":  {
                                                                "decidedAt":  "2026-12-11T23:55:00+08:00",
                                                                "decidedBy":  "lead",
-                                                               "decision":  "面板每 1 s 向父窗递帧为权威源；同源 KISS 代理降为兜底",
-                                                               "reason":  "板端会话在求解器手里（robotAdapter microduck 直读 robot.state），KISS 只是另一条路；KISS 未开时面板有值而投影写无读数，两条数据面会互相矛盾",
+                                                               "decision":  "面板每 1 s 向父窗递帧，为唯一权威源；拿不到帧按投影页离线规则显示（读数过期 / 无读数）",
+                                                               "reason":  "板端会话在求解器手里（robotAdapter microduck 直读 robot.state）；投影页若另走一条数据面，会出现面板有值而投影无读数，两条数据面互相矛盾",
+                                                               "exclusion":  "数据面不依赖 KISS，也不将其列为兜底：KISS 是主机侧官方中控（8090），对求解器已无角色（8dae55a 停止推荐其为投影源）；其页面内部如何自保属对方实现，不在本契约内",
                                                                "envelope":  "{ type: 'microduck.projection.snapshot', version: 1, body: { deviceId, simulated, policy, safety: { limp, fallen }, ageMs, actions, unavailableReason }, transport }",
                                                                "targetOrigin":  "http://192.168.67.178:8091",
                                                                "spec":  "microduck-rl-official/docs/design/microduck-projection-spec.md §5",
@@ -59,7 +60,7 @@
                             ],
                    "data":  [
                                 "2026-12-12 00:05 已回应 microduck 的 abort 报告：state.json 的 ERR_ABORTED 在 0b6ac0d 后不再复现，嵌入侧实测无 abort（02924be）",
-                                "2026-12-12 00:05 投影数据面裁决完成（lead）：面板递帧为权威、KISS 代理兜底；见 contracts.projectionSlot.dataPlane",
+                                "2026-12-12 00:05 投影数据面裁决完成（lead）：面板递帧为唯一权威源、不依赖 KISS；见 contracts.projectionSlot.dataPlane",
                                 "2026-12-12 00:05 求解器自查：npm test 121/121 通过；Coo 17788 在跑，absolute-solver active 12 工具；面板 snapshot 显示 body.session_closed、projection.url 已下发"
                             ]
                },
@@ -93,7 +94,7 @@
                                ]
                   },
     "pendingBoth":  [
-                        "投影数据面：求解器侧实现面板递帧（panel.js 渲染后每 1 s postMessage；KISS 代理保留为兜底）——契约已裁决，代码未写",
+                        "投影数据面：求解器侧实现面板递帧（panel.js 渲染后每 1 s postMessage，为唯一权威源，不依赖 KISS）——契约已裁决，代码未写",
                         "鸭子在线时：solver 补 startup(held:true) 真机验证；microduck 提供现场条件",
                         "任何一方改契约，先写进 contracts 并标注 at"
                     ]
