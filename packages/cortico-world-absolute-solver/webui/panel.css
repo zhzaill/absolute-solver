@@ -120,8 +120,8 @@
    geometry is the signal (trident = outward action, badge = internal work). */
 .as-mark {
   display: inline-flex;
-  width: 22px;
-  height: 22px;
+  width: 32px;
+  height: 32px;
   flex: none;
   color: var(--as-dim);
   transition: color .2s ease, filter .2s ease;
@@ -139,13 +139,13 @@
   position: absolute;
   right: -6%;
   bottom: -12%;
-  width: 58%;
+  width: 72%;
   aspect-ratio: 1;
   background-image: var(--as-mark, none);
   background-repeat: no-repeat;
   background-position: center;
   background-size: contain;
-  opacity: .07;
+  opacity: .14;
   mix-blend-mode: screen;
   pointer-events: none;
   transition: opacity .4s ease;
