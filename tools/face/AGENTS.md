@@ -10,6 +10,18 @@
 | `/figure` | `figure.html` + `figure.js` | **第二界面：Live2D 人物**。**一个按键都没有**，没有对话、没有设置；自己走 SSE 收表情指令和 TTS 音频并播放。 |
 | `/pet` | Coo 原页 | 桌宠兼容，原样保留。 |
 
+## 运行状态标记（四态）
+
+`.brand` 里的 `#stateMark` 不是装饰，它报告 Solver 的运行状态，名字按事件而不按形状：
+`rest`（静息）/ `solve`（求解）/ `dispatch`（派发）/ `hold`（驻止）。实现只有一份：`face-util.js` 的
+`createStateMark(element)`，两层 `.layer` 交叉淡入，`hold` 2.5 s 后自己回落。
+
+- 信号来自 `tools/face-bridge.mjs`：每轮 poll 读 Coo 的 `/api/status` → `loop.phase`，映射后以
+  `state` 帧经 `/face/events` 下发；`onError`（TTS 失败、SSE 断线）直接推 `hold`。
+- **不要**把四态当动画循环来驱动：它必须跟着真实 phase 与错误走，否则就是撒谎。
+- 资产在 `states/{rest,solve,dispatch,hold}.svg`（从 `assets/brand/states/` 拷贝）；换图标后重新拷贝。
+- 尺寸：对话页 28 px，人物页 44 px（`.state-mark-lg`）。
+
 对话与人物共用同一个桥：`POST /face/say` 上行、`GET /face/events` 下行、`POST /face/asr` 语音。人物页面**不**重复播放对话文字，只播语音。
 
 协议只有一份实现（`face-client.js`）；两个页面只是用 `connect({role})` 声明自己订阅什么：`chat` 只收消息，`figure` 收表情与语音。桥保证同一时刻只有一个 `figure` 拿到 `voice`，所以开两个模型页也不会出现双份音频；关掉出声的那个，另一个自动接手。

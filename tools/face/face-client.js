@@ -11,6 +11,7 @@ export function createFaceClient({
   onError = () => {},
   onTranscript = () => {},
   onNavigate = () => {},
+  onState = () => {},
 } = {}) {
   let source = null;
   let lastUser = { text: '', at: 0 };
@@ -64,6 +65,13 @@ export function createFaceClient({
       let data;
       try { data = JSON.parse(event.data); } catch { return; }
       if (data.to) onNavigate(data);
+    });
+
+    // Run state: the four names are the states themselves, not shapes.
+    es.addEventListener('state', (event) => {
+      let data;
+      try { data = JSON.parse(event.data); } catch { return; }
+      if (typeof data.state === 'string') onState(data);
     });
 
     return es;

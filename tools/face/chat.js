@@ -1,7 +1,7 @@
 // First projection: the conversation only. No settings, no model picker, no
 // import — those live on the host. TTS audio is played by the figure window.
 import { createFaceClient } from './face-client.js';
-import { escapeHtml, formatTime } from './face-util.js';
+import { createStateMark, escapeHtml, formatTime } from './face-util.js';
 
 const $ = (id) => document.getElementById(id);
 const els = {
@@ -11,18 +11,23 @@ const els = {
   mic: $('mic'),
   conn: $('conn'),
   hint: $('hint'),
-  pulse: $('pulse'),
+  stateMark: $('stateMark'),
 };
+
+// The four names are the run states, not shapes: rest / solve / dispatch / hold.
+const stateMark = createStateMark(els.stateMark);
+const setRunState = (name) => stateMark.set(name);
 
 const client = createFaceClient({
   onReady: (ready) => setConn(ready),
   onMessage: (data) => {
     addMessage(data.role, data.text, { mood: data.mood, ts: data.ts });
-    if (data.role === 'assistant') els.pulse.classList.add('live');
   },
   onError: (data) => {
+    setRunState('hold');
     if (data.code === 'tts') setHint(`语音合成失败：${data.message || ''}`);
   },
+  onState: (data) => setRunState(data.state),
   onTranscript: (data) => {
     if (data.failed) setHint(`没听清：${data.text || data.message || '转写失败'}`);
   },

@@ -47,6 +47,36 @@ body {
 }
 .brand { display: flex; align-items: center; gap: 9px; font-weight: 600; letter-spacing: .02em; }
 .brand .name { font-size: 14px; color: var(--ink); }
+
+/* Run state, named after the state and not its shape: rest / solve / dispatch / hold.
+   Two stacked layers so switching is a real cross-fade (CSS cannot fade a background-image). */
+.state-mark {
+  position: relative; width: 28px; height: 28px; flex: none; display: inline-block;
+  border-radius: 50%;
+}
+.state-mark .layer {
+  position: absolute; inset: 0; background-position: center; background-repeat: no-repeat;
+  background-size: contain; opacity: 0; transition: opacity 160ms ease;
+  will-change: opacity, transform;
+}
+.state-mark .layer.on { opacity: 1; animation: state-in 240ms cubic-bezier(.2, .8, .2, 1) both; }
+.state-mark .layer.on.fading { opacity: 0; }
+/* The figure page has no buttons; this mark is the only thing that can speak there. */
+.state-mark-lg { position: fixed; top: 16px; left: 16px; z-index: 5; width: 44px; height: 44px; }
+/* 驻止 is the safety state: it gets one white ring pulse, and nothing else does. */
+.state-mark[data-state="hold"]::after {
+  content: ""; position: absolute; inset: -2px; border-radius: 50%;
+  animation: hold-shock 800ms ease-out 1;
+  pointer-events: none;
+}
+@keyframes state-in {
+  from { opacity: 0; transform: scale(.94); }
+  to { opacity: 1; transform: scale(1); }
+}
+@keyframes hold-shock {
+  0% { box-shadow: 0 0 0 0 rgba(255, 255, 255, .55); }
+  100% { box-shadow: 0 0 0 14px rgba(255, 255, 255, 0); }
+}
 .pulse {
   width: 9px; height: 9px; border-radius: 50%;
   background: var(--ink-faint);
