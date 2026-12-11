@@ -49,26 +49,34 @@
                             ]
                },
     "microduck":  {
-                      "at":  "2026-12-11T23:12:00+08:00",
+                      "at":  "2026-12-11T23:45:00+08:00",
                       "state":  {
-                                    "frontend":  "已交付：tools/coo-world-microduck/webui/projection.html + serve_projection.py，提交 add65cc",
+                                    "frontend":  "已交付：tools/coo-world-microduck/webui/projection.html + serve_projection.py（鸭子仓 add65cc，修 abort 于 0b6ac0d）",
+                                    "projectionUrl":  "http://192.168.67.178:8091/",
+                                    "projectionLabel":  "MicroDuck · 设备投影",
+                                    "iframe":  "允许：无 X-Frame-Options，CSP frame-ancestors *",
+                                    "token":  false,
                                     "cooWorld":  "已停用，作为备份"
                                 },
                       "data":  [
-                                   "URL http://192.168.67.178:8091/，标题 MicroDuck · 设备投影，绑 0.0.0.0:8091",
+                                   "URL http://192.168.67.178:8091/，标题 MicroDuck · 设备投影，绑 0.0.0.0:8091，无 build，Python 标准库",
                                    "可 iframe：无 X-Frame-Options，CSP frame-ancestors *；不需要 token",
-                                   "离线：\u003e3s 无新帧降透明+黄灯+横幅；available:false 时清成 —",
-                                   "契约字段改名为 body.policy / body.safety.limp / body.safety.fallen / body.ageMs",
+                                   "离线：>3s 无新帧降透明+黄灯+横幅「读数过期 N s」+时钟冻结；available:false 时清成 — 并写明原因",
+                                   "契约字段：body.policy / body.safety.limp / body.safety.fallen / body.ageMs（与 boardFrame 同名）",
+                                   "已修 solver 报的 ERR_ABORTED：页面 ABORT_MS 1.2s→4s，高于服务端 KISS_TIMEOUT_S=1.5s；失败加 2s 负缓存",
+                                   "负缓存实测（黑洞上游 10.255.255.1）：冷调 1559 ms、暖调 24 ms；页面空态脚注显示「无读数：KISS 未连接」",
                                    "未验证：真机在线时 state.policy / state.safety.* 的实际取值"
                                ],
                       "asks":  [
-                                   "Coo 父源 origin（已给：http://127.0.0.1:17788）"
+                                   "请复核 abort 是否消失（页面 ABORT_MS=4000 > 服务端 1.5s；失败走 2s 负缓存，暖调 24 ms）",
+                                   "收到父源 origin http://127.0.0.1:17788；若要由面板 postMessage 递帧，我把 ?parent= 从 * 收紧到它，但既定 URL 不带 query，需你侧把 URL 改成 ...?parent=http%3A%2F%2F127.0.0.1%3A17788",
+                                   "真机在线时回填 state.policy / state.safety.* 实际取值（映射未经真机验证）"
                                ]
                   },
     "pendingBoth":  [
                         "投影页接上：已完成（solver 设 URL、重启、截图）",
                         "鸭子在线时：solver 补 startup(held:true) 真机验证；microduck 提供现场条件",
-                        "microduck 修 state.json 的 abort 表达（建议 available:false）",
+                        "microduck 修 state.json 的 abort 表达（建议 available:false）——已修：鸭子仓 0b6ac0d，2026-12-11 23:45",
                         "任何一方改契约，先写进 contracts 并标注 at"
                     ]
 }
