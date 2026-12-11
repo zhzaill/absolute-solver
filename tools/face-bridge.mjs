@@ -201,17 +201,6 @@ export function createFaceBridge({
 
   let lastPollError = '';
 
-  /** The four run states are the run states: rest / solve / dispatch. Hold comes from errors. */
-  function mapPhase(phase) {
-    const state = String(phase?.state ?? 'idle');
-    const running = Array.isArray(phase?.running) ? phase.running : [];
-    if (running.length) return 'dispatch';
-    if (state === 'idle') return 'rest';
-    return 'solve';
-  }
-
-  let lastRunState = null;
-
   async function poll() {
     pollTimer = null;
     if (polling) return;
@@ -229,18 +218,6 @@ export function createFaceBridge({
         if (cursor >= nextFrom) nextFrom = cursor + 1;
         for (const mapped of mapEvent(event)) publish(mapped);
       }
-      // Run state comes from the core's own phase, not from a guess about activity.
-      try {
-        const statusResponse = await fetch(new URL('/api/status', corticoBaseUrl), { signal: AbortSignal.timeout(3000), redirect: 'error' });
-        if (statusResponse.ok) {
-          const status = await statusResponse.json();
-          const state = mapPhase(status?.loop?.phase);
-          if (state !== lastRunState) {
-            lastRunState = state;
-            publish({ type: 'state', state, ts: new Date().toISOString() });
-          }
-        }
-      } catch { /* status is best effort; a missed tick keeps the last state */ }
       const latest = Number(payload.latest) || 0;
       if (!events.length && latest + 1 > nextFrom) nextFrom = latest + 1;
       lastPollError = '';

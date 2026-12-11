@@ -3,11 +3,8 @@
 import { mountLive2D } from './render-live2d.js';
 import { createVoicePlayer } from './face-audio.js';
 import { createFaceClient } from './face-client.js';
-import { createStateMark } from './face-util.js';
 
 const stage = document.getElementById('stage');
-// This page has no buttons at all; the run state is the only thing it can say.
-const stateMark = createStateMark(document.getElementById('stateMark'));
 
 // Drag anywhere: the whole body is a drag handle in desktop/embedded hosts.
 // and Esc closes the window. No visible controls either way.
@@ -56,8 +53,6 @@ createFaceClient({
     const here = location.pathname.replace(/\/+$/, '') || '/';
     if (data.to && data.to !== here) location.assign(data.to);
   },
-  onState: (data) => stateMark.set(data.state),
-  onError: () => stateMark.set('hold'),
 }).connect({ role: 'figure' });
 
 async function boot() {
