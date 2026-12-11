@@ -1,6 +1,6 @@
 {
   "name": "cortico-world-absolute-solver",
-  "version": "0.4.3",
+  "version": "0.4.4",
   "description": "Coo 的 Absolute Solver World：一个集线器。原样转送设备消息、事件与回复，由适配器持有设备连接，并把这些链路的状态只读地摊开。",
   "license": "MIT",
   "repository": {
@@ -30,7 +30,7 @@
     "./endpoint": "./src/endpoint.js",
     "./package.json": "./package.json"
   },
-  "files": ["src", "README.md"],
+  "files": ["src", "webui", "README.md"],
   "scripts": { "test": "node --test test/*.test.mjs" },
   "dependencies": {
     "absolute-solver-board": "^0.1.0",
@@ -41,6 +41,8 @@
   "cortico": {
     "kind": "world",
     "api": 6,
-    "displayName": "Absolute Solver"
+    "displayName": "Absolute Solver",
+    "webUiClient": "./webui/panel.js",
+    "webUiStyle": "./webui/panel.css"
   }
 }

@@ -1,0 +1,96 @@
+/* Absolute Solver · link monitor, retro terminal.
+   The mark is load-bearing: its four states are the run states, not decoration. */
+.as-monitor {
+  --as-ink: #9fe3c1;
+  --as-dim: #4d7f6a;
+  --as-amber: #f0c36a;
+  --as-bad: #ff6b5a;
+  --as-bg: #060a08;
+  position: relative;
+  min-height: 260px;
+  padding: 14px 16px 12px;
+  border-radius: 10px;
+  border: 1px solid #163528;
+  background:
+    radial-gradient(120% 90% at 82% 0%, rgba(60, 160, 120, .16), transparent 60%),
+    radial-gradient(90% 70% at 0% 100%, rgba(240, 195, 106, .08), transparent 65%),
+    linear-gradient(180deg, #071009, var(--as-bg));
+  color: var(--as-ink);
+  font: 12px/1.5 "Cascadia Mono", "Consolas", "SFMono-Regular", monospace;
+  letter-spacing: .02em;
+  overflow: hidden;
+}
+/* scanlines + faint grid: the background watermark, kept under the data */
+.as-monitor::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image:
+    repeating-linear-gradient(180deg, rgba(160, 255, 210, .045) 0 1px, transparent 1px 3px),
+    linear-gradient(90deg, rgba(160, 255, 210, .03) 1px, transparent 1px),
+    linear-gradient(0deg, rgba(160, 255, 210, .03) 1px, transparent 1px);
+  background-size: auto, 48px 48px, 48px 48px;
+  pointer-events: none;
+  mask-image: radial-gradient(120% 120% at 70% 10%, #000 30%, transparent 85%);
+}
+.as-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #1d3d2e;
+}
+.as-title { color: #cdf5e2; font-weight: 600; letter-spacing: .14em; }
+.as-clock { margin-left: auto; color: var(--as-dim); font-variant-numeric: tabular-nums; }
+
+/* The mark: four states, colour + ring, no animation loops that imply activity. */
+.as-mark {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  border-radius: 50%;
+  border: 2px solid var(--as-dim);
+  background: radial-gradient(circle at 50% 50%, rgba(159, 227, 193, .25), transparent 70%);
+  box-shadow: 0 0 0 0 transparent;
+  transition: border-color .2s ease, box-shadow .2s ease, background-color .2s ease;
+}
+.as-mark[data-state="rest"] { border-color: var(--as-dim); }
+.as-mark[data-state="solve"] {
+  border-color: var(--as-amber);
+  box-shadow: 0 0 10px 0 rgba(240, 195, 106, .55), inset 0 0 6px rgba(240, 195, 106, .35);
+}
+.as-mark[data-state="dispatch"] {
+  border-color: var(--as-ink);
+  box-shadow: 0 0 12px 2px rgba(159, 227, 193, .6);
+}
+.as-mark[data-state="hold"] {
+  border-color: var(--as-bad);
+  box-shadow: 0 0 0 4px rgba(255, 107, 90, .18), 0 0 14px rgba(255, 107, 90, .5);
+}
+
+.as-grid {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 4px 18px;
+  padding: 10px 0 6px;
+}
+.as-cell { display: flex; align-items: baseline; gap: 10px; }
+.as-k { flex: none; width: 84px; color: var(--as-dim); letter-spacing: .08em; }
+.as-v { color: #d7f7e8; font-variant-numeric: tabular-nums; word-break: break-all; }
+.as-cell.ok .as-v { color: #b8f2d6; }
+.as-cell.warn .as-v { color: var(--as-amber); }
+.as-cell.bad .as-v { color: var(--as-bad); }
+
+.as-foot {
+  position: relative;
+  padding-top: 8px;
+  border-top: 1px dashed #1d3d2e;
+  color: var(--as-dim);
+}
+.as-monitor .as-foot:empty { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .as-mark { transition: none; }
+}
