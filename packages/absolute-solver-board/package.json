@@ -1,0 +1,12 @@
+{
+  "name": "absolute-solver-board",
+  "version": "0.1.0",
+  "description": "One board session for every request: the SSH transport behind solver device tools.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./src/session.js",
+  "exports": { ".": "./src/session.js", "./package.json": "./package.json" },
+  "files": ["src"],
+  "engines": { "node": ">=22" },
+  "keywords": ["absolute-solver", "board", "ssh", "transport", "robotctl"]
+}

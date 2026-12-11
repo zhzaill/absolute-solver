@@ -11,6 +11,6 @@
     "demo": "node packages/absolute-solver-core/bin/demo.mjs",
     "doctor": "node packages/absolute-solver-core/bin/doctor.mjs",
     "test:pack": "node tools/check-core-package.mjs",
-    "test": "node --test packages/absolute-solver-core/test/*.test.mjs packages/cortico-world-absolute-solver/test/*.test.mjs packages/cortico-world-cardputer/test/*.test.mjs"
+    "test": "node --test packages/absolute-solver-core/test/*.test.mjs packages/absolute-solver-board/test/*.test.mjs packages/cortico-world-absolute-solver/test/*.test.mjs packages/cortico-world-cardputer/test/*.test.mjs"
   }
 }
