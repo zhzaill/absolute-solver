@@ -143,7 +143,7 @@ export class AbsoluteSolverWorld extends DeviceWorldRuntime {
     const bodySummary = body
       ? `身体接口 ${body.deviceId}（${body.simulated ? '模拟，不能控制真机' : '真机接口'}），声明动作：${JSON.stringify(body.actions)}。${body.unavailableReason ? `不可用原因：${body.unavailableReason}。` : ''}`
       : '尚未注册身体接口。';
-    return {
+    const result = {
       ...deviceVars,
       'absolute-solver.tools': `${deviceVars['absolute-solver.tools']} ${bodySummary}`,
       'absolute-solver.transport': deviceVars['absolute-solver.status'],
@@ -152,13 +152,15 @@ export class AbsoluteSolverWorld extends DeviceWorldRuntime {
       'absolute-solver.status': this.last.status === 'online'
         ? `${this.last.services.length} 项服务目录可读，最近检查 ${this.last.checkedAt || '未知'}`
         : this.last.error || '尚未读取服务目录',
-      'absolute-solver.access': this.access.last
-        ? `最近访问 ${this.access.last.targetService || '服务'}@${this.access.last.targetHostId || this.cfg?.targetHostId || 'unknown'}：${this.access.last.status}，到期 ${this.access.last.expiresAtMs || 'unknown'}`
+      'absolute-solver.access': this.last
+        ? `最近访问 ${this.last.targetService || '服务'}@${this.last.targetHostId || this.cfg?.targetHostId || 'unknown'}：${this.last.status}，到期 ${this.last.expiresAtMs || 'unknown'}`
         : '当前没有已知的一次性访问请求。',
       'absolute-solver.environment': this.visit.last
         ? JSON.stringify(this.visit.last)
         : '尚未读取投影环境。',
     };
+    this.host?.log?.info?.('solver envPromptVars', { keys: Object.keys(result).join(',') });
+    return result;
   }
 
   tools() {
