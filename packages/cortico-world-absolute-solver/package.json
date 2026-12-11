@@ -1,7 +1,7 @@
 {
   "name": "cortico-world-absolute-solver",
   "version": "0.4.2",
-  "description": "Coo 的 Absolute Solver World：持有设备 hub 与传输，以 profile 复用协议、审批和回执，并提供服务目录与网页投影工具。",
+  "description": "Coo 的 Absolute Solver World：一个集线器。原样转送设备消息、事件与回复，由适配器持有设备连接，并把这些链路的状态只读地摊开。",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -22,6 +22,7 @@
     "./adapters": "./src/adapters.js",
     "./adapters/sim": "./src/adapters/sim.js",
     "./adapters/kiss": "./src/adapters/kiss.js",
+    "./adapters/microduck-board": "./src/adapters/microduck-board.js",
     "./profiles/cardputer": "./src/profiles/cardputer.js",
     "./profiles/web": "./src/profiles/web.js",
     "./asr": "./src/asr.js",
@@ -32,6 +33,7 @@
   "files": ["src", "README.md"],
   "scripts": { "test": "node --test test/*.test.mjs" },
   "dependencies": {
+    "absolute-solver-board": "^0.1.0",
     "absolute-solver-core": "^0.1.1",
     "ws": "^8.18.0"
   },

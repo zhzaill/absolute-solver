@@ -26,6 +26,13 @@ export const DEVICE_DEFAULTS = {
   kissTokenSecret: 'MICRODUCK_PERFORMANCE_TOKEN',
   kissProfileId: '',
   kissPhysical: false,
+  // 求解器自己持有板端连接时用（robotAdapter: 'microduck'）：一条 SSH 会话，无插件在中间。
+  microduckHost: '',
+  microduckUser: 'radxa',
+  microduckPort: 22,
+  microduckHostKey: '',
+  microduckPlink: 'plink',
+  microduckPasswordSecret: 'MICRODUCK_SSH_PASSWORD',
   robotEventQueueCapacity: 64,
   robotEventIntervalMs: 100,
   robotAnnouncementQueueCapacity: 8,
@@ -56,8 +63,11 @@ export function validateDeviceConfig(cfg = {}) {
   const values = { ...DEVICE_DEFAULTS, ...cfg };
   resolveProfile(values.profile);
   validateAdapterModules(values.adapterModules);
-  if (!['sim', 'kiss'].includes(values.robotAdapter)) throw new Error('invalid robotAdapter');
+  if (!['sim', 'kiss', 'microduck'].includes(values.robotAdapter)) throw new Error('invalid robotAdapter');
   if (typeof values.kissPhysical !== 'boolean') throw new Error('invalid kissPhysical');
+  if (values.robotAdapter === 'microduck' && !String(values.microduckHost || '').trim()) {
+    throw new Error('robotAdapter 为 microduck 时必须配置 microduckHost');
+  }
   validateHttpBase(String(values.kissConsoleUrl || ''), 'KISS 地址');
   if (!String(values.bind || '').trim()) throw new Error('Absolute Solver 监听地址不能为空');
   if (!String(values.token || '') && !isLoopback(values.bind)) {

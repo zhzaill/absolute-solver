@@ -6,6 +6,7 @@ import { DeviceAdapterRegistry } from './adapters.js';
 import { robotTools } from './robot-tools.js';
 import { createSimAdapter } from './adapters/sim.js';
 import { createKissAdapter } from './adapters/kiss.js';
+import { createMicroduckBoardAdapter } from './adapters/microduck-board.js';
 
 const ENV_PROMPT_FILE = fileURLToPath(new URL('./ENV_PROMPT.md', import.meta.url));
 const MAX_BODY_BYTES = 256 * 1024;
@@ -262,10 +263,20 @@ export class AbsoluteSolverWorld extends DeviceWorldRuntime {
       for (const adapter of this.deps.adapters || []) await this.registerAdapter(adapter);
       await this.adapterRegistry.load(this.value('adapterModules'));
       if (!this.adapterRegistry.adapters.size) {
-        const adapter = this.value('robotAdapter') === 'kiss'
+        const kind = this.value('robotAdapter');
+        const adapter = kind === 'kiss'
           ? createKissAdapter({ consoleUrl: this.value('kissConsoleUrl'), token: this.secret(this.value('kissTokenSecret')),
             profileId: this.value('kissProfileId'), physical: this.value('kissPhysical') === true })
-          : createSimAdapter({ failure: process.env.SIM_FAIL || '' });
+          : kind === 'microduck'
+            ? createMicroduckBoardAdapter({
+              host: this.value('microduckHost'),
+              user: this.value('microduckUser'),
+              port: this.value('microduckPort'),
+              hostKey: this.value('microduckHostKey'),
+              plink: this.value('microduckPlink'),
+              password: this.secret(this.value('microduckPasswordSecret')),
+            })
+            : createSimAdapter({ failure: process.env.SIM_FAIL || '' });
         await this.registerAdapter(adapter);
       }
     } catch (error) {
