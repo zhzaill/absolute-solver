@@ -37,8 +37,12 @@ test('webUi exposes the projection page and derived service directory', () => {
     'http://192.168.1.178:18111',
     'http://192.168.1.178:18111/services',
   ]);
-  assert.match(view.promptDocs[0].description, /投影网页/);
+  assert.match(view.promptDocs[0].description, /投影/);
   assert.deepEqual(view.promptDocs[0].vars.map((item) => item.name), [
+    'absolute-solver.transport',
+    'absolute-solver.devices',
+    'absolute-solver.audio',
+    'absolute-solver.tools',
     'absolute-solver.projectionUrl',
     'absolute-solver.directoryUrl',
     'absolute-solver.status',

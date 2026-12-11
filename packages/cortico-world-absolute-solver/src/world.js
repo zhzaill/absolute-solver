@@ -237,11 +237,15 @@ export class AbsoluteSolverWorld extends DeviceWorldRuntime {
       ] : [],
       promptDocs: [{
         key: 'worlds.absolute-solver.envPrompt',
-        title: 'Absolute Solver · 投影与使用说明',
-        description: '当前投影网页、服务目录地址、使用方式和最近一次目录状态。',
+        title: 'Absolute Solver · 集线器与使用说明',
+        description: '链路与设备状态、投影与目录地址，以及这个集线器转送什么、不做什么。',
         path: ENV_PROMPT_FILE,
         role: 'envPrompt',
         vars: [
+          { name: 'absolute-solver.transport', description: '连接：WebSocket 监听地址、单帧上限与当前状态' },
+          { name: 'absolute-solver.devices', description: '已就绪设备与各自能力' },
+          { name: 'absolute-solver.audio', description: '上行 ASR 与下行 TTS 的可用性' },
+          { name: 'absolute-solver.tools', description: '工具用法与当前注册的身体接口' },
           { name: 'absolute-solver.projectionUrl', description: '当前 Coo 桌宠投影网页；可在同一可信 LAN 浏览器打开' },
           { name: 'absolute-solver.directoryUrl', description: '只读服务目录地址' },
           { name: 'absolute-solver.status', description: '最近一次目录读取状态' },

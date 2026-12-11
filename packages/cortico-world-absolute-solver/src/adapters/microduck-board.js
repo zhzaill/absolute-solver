@@ -103,6 +103,14 @@ export function createMicroduckBoardAdapter(options = {}) {
   }
 
   async function tick() {
+    if (stopped || !session) return;
+    // A board that was off at start is not permanently unavailable: retry here and let
+    // BoardSession's own cooldown keep a dead board cheap.
+    if (!session.available()) {
+      const ok = await session.ensure().catch(() => false);
+      if (!ok) { reason = session.lastError ?? 'session_unavailable'; return; }
+      reason = null;
+    }
     const before = last;
     const current = await readState();
     if (!current) return;
