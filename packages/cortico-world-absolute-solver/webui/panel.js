@@ -44,7 +44,18 @@ export default {
           title.textContent = 'ABSOLUTE SOLVER · LINK';
           const clock = document.createElement('span');
           clock.className = 'as-clock';
-          head.append(mark, title, clock);
+          // The badge carries the same four states as the mark; it is pinned to the corner so
+          // the run state stays readable even when the eye is on the numbers.
+          const badge = document.createElement('span');
+          badge.className = 'as-badge';
+          badge.dataset.state = 'rest';
+          const badgeDot = document.createElement('span');
+          badgeDot.className = 'as-badge-dot';
+          const badgeText = document.createElement('span');
+          badgeText.className = 'as-badge-text';
+          badgeText.textContent = LABEL.rest;
+          badge.append(badgeDot, badgeText);
+          head.append(mark, title, clock, badge);
 
           const grid = document.createElement('div');
           grid.className = 'as-grid';
@@ -64,6 +75,9 @@ export default {
             mark.dataset.state = state;
             mark.title = LABEL[state] ?? state;
             mark.setAttribute('aria-label', LABEL[state] ?? state);
+            badge.dataset.state = state;
+            badgeText.textContent = LABEL[state] ?? state;
+            badge.setAttribute('aria-label', `运行状态：${LABEL[state] ?? state}`);
             clock.textContent = String(snapshot?.at ?? '').slice(11, 19);
             const transport = snapshot?.transport ?? {};
             const phase = snapshot?.phase ?? {};

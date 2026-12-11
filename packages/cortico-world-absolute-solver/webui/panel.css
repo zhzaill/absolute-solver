@@ -44,6 +44,33 @@
 .as-title { color: #cdf5e2; font-weight: 600; letter-spacing: .14em; }
 .as-clock { margin-left: auto; color: var(--as-dim); font-variant-numeric: tabular-nums; }
 
+/* Corner badge: the same four states, smaller, always readable next to the numbers. */
+.as-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 10px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid #1d3d2e;
+  color: var(--as-dim);
+  letter-spacing: .08em;
+}
+.as-badge-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--as-dim);
+  box-shadow: 0 0 0 0 transparent;
+  transition: background-color .2s ease, box-shadow .2s ease;
+}
+.as-badge[data-state="solve"] { color: var(--as-amber); border-color: rgba(240, 195, 106, .5); }
+.as-badge[data-state="solve"] .as-badge-dot { background: var(--as-amber); box-shadow: 0 0 6px rgba(240, 195, 106, .7); }
+.as-badge[data-state="dispatch"] { color: var(--as-ink); border-color: rgba(159, 227, 193, .5); }
+.as-badge[data-state="dispatch"] .as-badge-dot { background: var(--as-ink); box-shadow: 0 0 7px rgba(159, 227, 193, .8); }
+.as-badge[data-state="hold"] { color: var(--as-bad); border-color: rgba(255, 107, 90, .55); }
+.as-badge[data-state="hold"] .as-badge-dot { background: var(--as-bad); box-shadow: 0 0 0 3px rgba(255, 107, 90, .18); }
+
 /* The mark: four states, colour + ring, no animation loops that imply activity. */
 .as-mark {
   width: 18px;
