@@ -1,12 +1,21 @@
 # cortico-world-absolute-solver
 
-> 2026-12-01：当前本地候选为 **World 0.4.2 / core 0.1.1 / Cardputer 壳 0.1.1**，
-> 尚未发布或加载现场。下文 0.4.1 为既有发布记录；新主机适配契约、配置和验收见
-> 仓库 `docs/DEVICE-ADAPTERS.md`，公共代码出口为 `./adapters`、`./profiles`。
+**Coo 里的集线器。** 设备消息、事件与回复在 Coo 与设备之间原样转送；这些链路的状态摊开给人看。
+它不规划、不排队、不执行任务——流水向前，它在岸边看着。
 
-给 Cortico/Coo 安装的 Absolute Solver World。它持有设备 hub 与 WebSocket 传输，用 profile 接入 Cardputer 等终端，复用 `absolute-solver-core` 的协议、会话、审批与回执机制；服务目录、Coo 原版“大肥鱼”桌宠投影和短时串门是它的工具与网页能力。
+```text
+设备 ──► hub（protocol / session）──► Coo Persona
+          ▲                │
+          └── 事件回流 ◄───┘
+          旁路：投影 / 服务目录 / 访问许可 / 跨 Host 音频
+```
 
-World 不拥有 Persona 或推理循环。网页链接继续打开 Coo 原版“大肥鱼”桌宠；设备输出通过宿主 `outputTap/onRunPhase` 接线回到发起设备。
+- **传输**：设备经 WebSocket 接入 hub，每条连接一条串行链，单帧有预算；传输不会因为有人在看面板而变慢。
+- **工具**：LLM 通过 World tools 决定动作与组合；World 只转发意图与原生事件，不另建规划器、工作流引擎或任务执行框架。
+- **结果**：机器人动作只从 `absolute-solver.robot-event` 获知；`accepted` 不是完成，`sent` 不是已显示。
+- **旁路**：网页投影、只读服务目录、跨 Host 访问许可与串门、跨局域网音频，都不改变正在转送的数据。
+
+包结构：World 是安装与验收单位，core 是内部引擎。
 
 ```text
 cortico-world-absolute-solver
@@ -17,6 +26,10 @@ cortico-world-absolute-solver
   ├─ profiles/cardputer、profiles/web
   └─ absolute-solver-core
 ```
+
+> 2026-12-06：当前本地候选为 **World 0.4.2 / core 0.1.1 / Cardputer 壳 0.1.1**，
+> 尚未发布或加载现场。下文 0.4.1 为既有发布记录；三条时间线、适配器契约、配置和验收见
+> 仓库 `docs/ARCHITECTURE.md` 与 `docs/DEVICE-ADAPTERS.md`，公共代码出口为 `./adapters`、`./profiles`。
 
 ## 安装
 
@@ -50,7 +63,7 @@ registry 安装已在仓库外空目录验证：`npm install` 解析出 `cortico
 
 把地址换成运行 `tools/host-projection.mjs` 的那台电脑的局域网地址。不要填 `127.0.0.1`，手机或另一台电脑看不到它。
 
-默认监听 `127.0.0.1:7789`，默认 profile 为 `web`，要求 hello 显式声明 `deviceKind`，省略 `caps` 时仅具备 `text`。Cardputer profile 保留旧固件的 welcome 名、缺省 kind/caps 与 sender key；它复用同一 hub 与传输。旧 `cortico-world-cardputer` 只是兼容壳，旧 `worlds.cardputer.*` 与 `cp_*` 保留，迁移后不要同时启用两个监听相同端口的入口。MicroDuck/xuegeros 的 robotd/KISS 安全层仍可由各自独立 World 承担；此轮未实现这些驱动。
+默认监听 `127.0.0.1:7789`，默认 profile 为 `web`，要求 hello 显式声明 `deviceKind`，省略 `caps` 时仅具备 `text`。Cardputer profile 保留旧固件的 welcome 名、缺省 kind/caps 与 sender key；它复用同一 hub 与传输。旧 `cortico-world-cardputer` 是兼容壳，旧 `worlds.cardputer.*` 与 cp_devices/cp_notify/cp_speak 保留；迁移后不要同时启用两个监听相同端口的入口。
 
 目录与投影配置可选；`directoryUrl: ""` 禁用启动目录预读，不影响设备链路。网页投影服务仍由外部工具启动，不随本 World 自动启动。
 
@@ -66,9 +79,11 @@ registry 安装已在仓库外空目录验证：`npm install` 解析出 `cortico
 - `solver_environment`：读取当前 `local/remote` 位置、Host 在线状态、底部显示和声音输出事实。
 - `solver_return_visit`：结束租约并请求回到本机。
 
-设备工具为 `solver_devices`、`solver_notify`、`solver_confirm`、`solver_speak`。输入通过 `absolute-solver.message` 与 `host.pushEvent` 入队；通知/语音等待设备回执，动作审批返回 digest/nonce，执行端必须在副作用前消费许可。没有设备或回执时明确失败，不把发送成功当作显示或播放成功。事实日志和审批文件使用 Coo 提供的 World dataDir。
+通信工具为 solver_devices/solver_notify/solver_speak；机器人工具只有 robot_play_motion/robot_stop。输入通过 absolute-solver.message 与 host.pushEvent 入队；通知与语音等待设备回执，不把发送当作显示或播放成功。机器人工具只返回 accepted + 原生 taskId，结果只从 absolute-solver.robot-event 获知。
 
-主机设备调用采用 `solver_device_query → solver_device_observe → solver_device_invoke → solver_device_status/cancel`；需要核对用户目标时，再用 `solver_device_evaluate` 提交 observation ID 与显式 `facts.*` 条件。观察按 requestId 幂等并绑定适配器会话和新鲜度；执行终态不会自动变成目标达成。当前 Microduck 适配器只暴露 read/shadow，`physical` 真机动作仍关闭。完整契约和离线组合验收见 Absolute Solver 仓库 `docs/DEVICE-ADAPTERS.md`。
+默认 robotAdapter 为 sim，完全离线。一次 robot_play_motion({name:"look_left_and_center"}) 立即返回 accepted，随后由模拟计时器发出 started/completed 语义事件；World 不保存任务表，也没有状态查询工具。外部 adapterModules 必须实现 `start/describe/dispatch/subscribe/close` 契约，旧 invoke/execute/status 适配器需迁移。
+
+KISS 使用 robotAdapter:"kiss"、kissConsoleUrl、kissTokenSecret、kissProfileId、kissPhysical:true 启动配置。token 只从 secret 读取；启动绑定 /api/performance/capability 返回的 deployment 三元组和匹配的现场 profile。dispatch 只 POST start/cancel 并校验原生 score_id；适配器私有事件出口以 ≥100 ms 间隔读取原任务状态，原始 receipt 不外泄。限位、租约、手柄接管和急停仍在 KISS/robotd；同设备只能有一个 World owner。现场验收记录与限制见仓库 `tools/task-acceptance.mjs.agent.md`。
 
 网页投影声音继续走 Coo 原版 `tts → tts.voice → audio-play` 链路。设备 profile 的可选 ASR/TTS 服务适配由本 World 持有，通过 secret 名称取凭据并转发 PCM；工具结果和状态不返回密钥。
 
@@ -108,4 +123,4 @@ http://这台电脑的局域网地址:18111/
 
 ## 版本与证据
 
-既有 `0.4.1` 为 Coo WebUI Cookie 修复发布记录；当前本地兼容候选见本文开头。`npm run test:pack` 在仓库外安装 core、锁定版本 ws 和 World 的归档，按默认 definition/create/start 和真实本机 WebSocket 验证 `hello → message → delta → confirm → receipt → stop`。这是组合归档的模拟验收，不证明真实 Coo UI 安装或 Cardputer 真机 L2。项目当前架构与证据见 `docs/ARCHITECTURE.md`、`docs/tasks/` 和 `D:\11\Logs`。
+既有 `0.4.1` 为 Coo WebUI Cookie 修复发布记录；当前本地兼容候选见本文开头。`npm run test:pack` 在仓库外安装 core、锁定版本 ws 和 World 的归档，按默认 definition/create/start 和真实本机 WebSocket 验证 `hello → message → delta → robot intent → semantic events → receipt → stop`。这是组合归档的模拟验收，不证明真实 Coo UI 安装或 Cardputer 真机 L2。项目当前架构与证据见 `docs/ARCHITECTURE.md`、`docs/tasks/` 和 `D:\11\Logs`。

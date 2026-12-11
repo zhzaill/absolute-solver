@@ -1,8 +1,11 @@
 import { fileURLToPath } from 'node:url';
+import { BoundedSemanticEventQueue } from 'absolute-solver-core/devices';
 import { CONFIG_GROUP, DEFAULTS, ID, LABEL } from './config.js';
-import { DeviceWorldRuntime } from './runtime.js';
+import { DeviceWorldRuntime, clampInt } from './runtime.js';
 import { DeviceAdapterRegistry } from './adapters.js';
-import { adapterTools } from './adapter-tools.js';
+import { robotTools } from './robot-tools.js';
+import { createSimAdapter } from './adapters/sim.js';
+import { createKissAdapter } from './adapters/kiss.js';
 
 const ENV_PROMPT_FILE = fileURLToPath(new URL('./ENV_PROMPT.md', import.meta.url));
 const MAX_BODY_BYTES = 256 * 1024;
@@ -75,50 +78,73 @@ export class AbsoluteSolverWorld extends DeviceWorldRuntime {
     this.visit = { last: null };
     this.localOutput = { hidden: false, audioMuted: false, savedOnDesktop: null, savedAutoPlay: null, lastError: null };
     this.corticoSession = null;
-    this.adapterTerminalEvents = new Set();
+    this.semanticQueue = null;
+    this.announcementQueue = null;
     this.adapterRegistry = this.createAdapterRegistry();
   }
 
   createAdapterRegistry() {
     return new DeviceAdapterRegistry({
-      fact: (type, data) => {
-        if (type !== 'device.request') return this.fact(type, data);
-        // Adapter args and evidence may contain text, media or credentials.
-        const fields = ['deviceId', 'requestId', 'correlationId', 'capability', 'mode', 'taskId', 'state', 'ok', 'terminal', 'confirmed', 'physical', 'approved', 'simulated'];
-        this.fact(type, { ...Object.fromEntries(fields.filter(key => data[key] !== undefined).map(key => [key, data[key]])),
-          reason: data.reason == null ? null : 'adapter_reported_reason',
-          evidenceRecorded: Boolean(data.evidence && Object.keys(data.evidence).length) });
-      },
-      consumeApproval: input => this.hub?.consumeApproval(input) || { ok: false, error: 'hub_offline' },
-      onResult: result => this.publishAdapterResult(result),
+      fact: (type, data) => this.fact(type, data),
+      // These sinks must stay synchronous: the machine loop never waits on Cortico.
+      emit: event => { this.semanticQueue?.offer(event); },
+      announce: announcement => { this.announcementQueue?.offer(announcement); },
     });
+  }
+
+  #createQueues() {
+    const capacity = clampInt(Number(this.value('robotEventQueueCapacity')), 64, 1, 256);
+    const intervalMs = clampInt(Number(this.value('robotEventIntervalMs')), 100, 100, 1000);
+    const announcementCapacity = clampInt(Number(this.value('robotAnnouncementQueueCapacity')), 8, 1, 64);
+    this.semanticQueue = new BoundedSemanticEventQueue({
+      capacity,
+      intervalMs,
+      deliver: event => this.#deliverRobotEvent(event),
+      onDrop: stats => this.fact('robot.event_dropped', { reason: stats.reason, dropped: stats.dropped, capacity: stats.capacity }),
+    });
+    this.announcementQueue = new BoundedSemanticEventQueue({
+      capacity: announcementCapacity,
+      intervalMs: 100,
+      deliver: announcement => this.#deliverAnnouncement(announcement),
+      onDrop: stats => this.fact('robot.announcement_dropped', { reason: stats.reason, dropped: stats.dropped, capacity: stats.capacity }),
+    });
+  }
+
+  async #deliverRobotEvent(event) {
+    if (!this.host?.pushEvent) return;
+    try {
+      await this.host.pushEvent(event, { trigger: 'piggyback' });
+    } catch {
+      this.fact('robot.event_delivery_failed', { taskId: event.meta?.taskId, transition: event.meta?.transition });
+    }
+  }
+
+  async #deliverAnnouncement(announcement) {
+    const hub = this.hub;
+    const origin = hub?.originSession?.();
+    if (!origin || !origin.caps?.has?.('display')) {
+      this.fact('announcement_unavailable', { reason: 'device_offline', transition: announcement.transition });
+      return;
+    }
+    try {
+      await hub.notify({ text: announcement.text });
+    } catch {
+      this.fact('announcement_unavailable', { reason: 'delivery_failed', transition: announcement.transition });
+    }
   }
 
   registerAdapter(adapter) { return this.adapterRegistry.register(adapter); }
 
-  async publishAdapterResult(result) {
-    if (!result?.terminal || !result.confirmed || !result.taskId || !result.correlationId || !this.host?.pushEvent) return;
-    const key = `${result.deviceId}:${result.requestId}:${result.correlationId}`;
-    if (this.adapterTerminalEvents.has(key)) return;
-    // Reserve before awaiting delivery: concurrent status calls publish only once.
-    this.adapterTerminalEvents.add(key);
-    try {
-      await this.host.pushEvent({
-        type: 'absolute-solver.device-result', ts: new Date().toISOString(),
-        origin: 'internal', source: 'absolute-solver',
-        text: JSON.stringify(result), meta: result,
-      }, { trigger: 'piggyback' });
-    } catch (error) {
-      this.adapterTerminalEvents.delete(key);
-      this.fact('adapter.result_delivery_failed', { deviceId: result.deviceId, requestId: result.requestId, reason: String(error?.message || error) });
-    }
-  }
-
   envPromptVars() {
     const projectionUrl = directoryUrl(this.cfg);
     const deviceVars = super.envPromptVars();
+    const body = this.adapterRegistry.descriptor();
+    const bodySummary = body
+      ? `身体接口 ${body.deviceId}（${body.simulated ? '模拟，不能控制真机' : '真机接口'}），声明动作：${JSON.stringify(body.actions)}。${body.unavailableReason ? `不可用原因：${body.unavailableReason}。` : ''}`
+      : '尚未注册身体接口。';
     return {
       ...deviceVars,
+      'absolute-solver.tools': `${deviceVars['absolute-solver.tools']} ${bodySummary}`,
       'absolute-solver.transport': deviceVars['absolute-solver.status'],
       'absolute-solver.projectionUrl': projectionUrl,
       'absolute-solver.directoryUrl': projectionUrl ? `${projectionUrl}/services` : '',
@@ -136,12 +162,6 @@ export class AbsoluteSolverWorld extends DeviceWorldRuntime {
 
   tools() {
     const deviceTools = super.tools();
-    const devices = deviceTools.find(tool => tool.name === 'solver_devices');
-    const readConnections = devices.handler;
-    devices.handler = async () => JSON.stringify({
-      ...JSON.parse(await readConnections()),
-      hostAdapters: await this.adapterRegistry.list(),
-    });
     return [{
       name: 'solver_services',
       tags: ['read'],
@@ -199,7 +219,7 @@ export class AbsoluteSolverWorld extends DeviceWorldRuntime {
       description: '重试恢复 Absolute Solver 串门前保存的本机桌宠显示与自动播放设置；不会改变投影租约。',
       parameters: { type: 'object', additionalProperties: false, properties: {} },
       handler: async () => this.restoreLocalOutput(),
-    }, ...deviceTools, ...adapterTools(this)];
+    }, ...deviceTools, ...robotTools(this)];
   }
 
   webUi() {
@@ -237,9 +257,17 @@ export class AbsoluteSolverWorld extends DeviceWorldRuntime {
       this.adapterRegistry = this.createAdapterRegistry();
     }
     await super.start(host);
+    this.#createQueues();
     try {
       for (const adapter of this.deps.adapters || []) await this.registerAdapter(adapter);
       await this.adapterRegistry.load(this.value('adapterModules'));
+      if (!this.adapterRegistry.adapters.size) {
+        const adapter = this.value('robotAdapter') === 'kiss'
+          ? createKissAdapter({ consoleUrl: this.value('kissConsoleUrl'), token: this.secret(this.value('kissTokenSecret')),
+            profileId: this.value('kissProfileId'), physical: this.value('kissPhysical') === true })
+          : createSimAdapter({ failure: process.env.SIM_FAIL || '' });
+        await this.registerAdapter(adapter);
+      }
     } catch (error) {
       try { await this.stop(); }
       catch (cleanupError) { this.host?.log?.warn?.('适配器启动失败后的清理待重试', { error: String(cleanupError?.message || cleanupError) }); }
@@ -255,7 +283,14 @@ export class AbsoluteSolverWorld extends DeviceWorldRuntime {
   async stop() {
     try {
       try { await this.adapterRegistry.stop(); }
-      finally { await super.stop(); }
+      finally {
+        // Stop producers first: no late native event may enter a closed queue.
+        this.semanticQueue?.close();
+        this.semanticQueue = null;
+        this.announcementQueue?.close();
+        this.announcementQueue = null;
+        await super.stop();
+      }
     } finally {
       if (this.hasPendingLocalOutputRestore()) {
         const restored = await this.restoreLocalOutput();

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import http from 'node:http';
+import { setTimeout as delay } from 'node:timers/promises';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -68,8 +69,16 @@ async function fixture(t, changes = {}) {
   return { cfg, dataDir, deliveries, world, host, connect };
 }
 
-const action = { tool: 'test.write', args: { value: 1 }, target: 'simulated-memory', risk: 'write', summary: 'Update simulated memory' };
 const tool = (world, name) => world.tools().find(item => item.name === name);
+
+async function until(predicate, timeoutMs = 3000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (predicate()) return true;
+    await delay(20);
+  }
+  return predicate();
+}
 
 test('World definition owns transport configuration and does not require a service directory', () => {
   const cfg = { ...definition.defaults(), directoryUrl: '' };
@@ -77,7 +86,8 @@ test('World definition owns transport configuration and does not require a servi
   assert.equal(cfg.bind, '127.0.0.1');
   assert.equal(cfg.profile, 'web');
   assert.equal(definition.id, 'absolute-solver');
-  assert.ok(definition.describe.tools.some(item => item.name === 'solver_confirm'));
+  assert.equal(definition.describe.tools.some(item => item.name.includes('confirm') || item.name.startsWith('solver_device_')), false);
+  assert.ok(definition.describe.tools.some(item => item.name === 'robot_play_motion'));
   assert.equal(definition.describe.tools.some(item => typeof item.handler === 'function'), false);
   assert.ok(definition.describe.events.some(item => item.type === 'absolute-solver.message'));
   assert.ok(definition.configOptions('absolute-solver.bind', 'zh').some(item => item.value === '127.0.0.1'));
@@ -97,7 +107,7 @@ test('offline device tools report unavailable transport without fabricating succ
   const world = definition.create({ cfg: { directoryUrl: '' } });
   assert.equal(world.outputTap(), undefined);
   return Promise.all([
-    tool(world, 'solver_confirm').handler({ action }).then(raw => assert.equal(JSON.parse(raw).decision, 'deny')),
+    tool(world, 'robot_play_motion').handler({ name: 'look_left_and_center' }).then(raw => assert.equal(JSON.parse(raw).reason, 'device_not_registered')),
     assert.rejects(tool(world, 'solver_notify').handler({ text: 'not delivered' })),
     assert.rejects(tool(world, 'solver_speak').handler({ text: 'not played' })),
   ]);
@@ -126,7 +136,7 @@ test('World starts and stops its own hub and listener with no directory or onlin
 test('web profile accepts explicit identity, routes messages through Coo, and streams only after origin input', { timeout: 10000 }, async t => {
   const { world, host, deliveries, connect } = await fixture(t);
   await world.start(host);
-  const peer = await connect({ deviceKind: 'web', caps: ['text', 'confirm', 'display'] });
+  const peer = await connect({ deviceKind: 'web', caps: ['text', 'display'] });
   await peer.waitFor(frame => frame.type === 'welcome');
   assert.equal(world.outputTap(), undefined);
   peer.send({ type: 'message', id: 'queue1', text: '排队的消息 👋', mode: 'queue' });
@@ -217,7 +227,7 @@ test('an unfamiliar device kind gets only declared capabilities and completes ta
   assert.equal(receipt.devices[0].simulated, true);
 });
 
-test('Cardputer profile preserves dialect while World tools bind approval and wait for device receipts', { timeout: 10000 }, async t => {
+test('Cardputer profile preserves dialect and receipts while old tools stay unregistered', { timeout: 10000 }, async t => {
   const { world, host, deliveries, connect } = await fixture(t, { profile: 'cardputer', maxFrameBytes: 512 });
   await world.start(host);
   const peer = await connect();
@@ -225,20 +235,19 @@ test('Cardputer profile preserves dialect while World tools bind approval and wa
   assert.equal(welcome.server, 'cortico-world-cardputer');
   const device = world.hub.state().devices[0];
   assert.equal(device.deviceKind, 'cardputer');
-  assert.deepEqual(device.caps, ['text', 'confirm', 'display']);
+  assert.deepEqual(device.caps, ['text', 'display']);
   peer.send({ type: 'message', id: 'origin1', text: 'start' });
   await peer.waitFor(frame => frame.type === 'ack' && frame.id === 'origin1');
   assert.equal(deliveries[0].options.trigger, 'interrupt');
   assert.equal(deliveries[0].event.senderKey, 'cardputer');
 
-  const approvalPromise = tool(world, 'solver_confirm').handler({ action });
-  const prompt = await peer.waitFor(frame => frame.type === 'confirm');
-  assert.deepEqual(prompt.options.map(option => option.key), ['1', '2']);
-  peer.send({ type: 'confirm', id: 'approve1', requestId: prompt.requestId, choice: 1 });
-  const approval = JSON.parse(await approvalPromise);
-  assert.equal(approval.decision, 'allow_once');
-  assert.equal(world.hub.consumeApproval(approval).ok, true);
-  assert.equal(world.hub.consumeApproval(approval).error, 'nonce_replayed');
+  assert.equal(tool(world, 'solver_confirm'), undefined);
+  const motion = JSON.parse(await tool(world, 'robot_play_motion').handler({ name: 'look_left_and_center' }));
+  assert.equal(motion.accepted, true);
+  assert.equal(motion.simulated, true);
+  assert.equal(motion.state, 'accepted');
+  assert.equal('completed' in motion, false);
+  assert.equal(peer.frames.some(frame => frame.type === 'confirm'), false);
 
   const receiptPromise = tool(world, 'solver_notify').handler({ text: '模拟设备确认显示' });
   const notice = await peer.waitFor(frame => frame.type === 'notice');
@@ -248,6 +257,35 @@ test('Cardputer profile preserves dialect while World tools bind approval and wa
   assert.equal(result.acked, 1);
   assert.equal(result.timedOut, 0);
   assert.equal(result.devices[0].simulated, true);
+});
+
+test('machine announcements and Persona responses keep separate owners', { timeout: 10000 }, async t => {
+  const { world, host, deliveries, connect } = await fixture(t, { profile: 'cardputer' });
+  await world.start(host);
+  const peer = await connect();
+  await peer.waitFor(frame => frame.type === 'welcome');
+  peer.send({ type: 'message', id: 'origin', text: 'start' });
+  await peer.waitFor(frame => frame.type === 'ack' && frame.id === 'origin');
+  const baseline = deliveries.length;
+
+  const motion = JSON.parse(await tool(world, 'robot_play_motion').handler({ name: 'look_left_and_center' }));
+  assert.equal(motion.accepted, true);
+  const announcement = await peer.waitFor(frame => frame.type === 'notice');
+  assert.match(announcement.text, /look_left_and_center/);
+  assert.equal(await until(() => deliveries.some(item => item.event.type === 'absolute-solver.robot-event')), true);
+  const robotDeliveries = deliveries.slice(baseline).filter(item => item.event.type === 'absolute-solver.robot-event');
+  assert.ok(robotDeliveries.length >= 1);
+  assert.equal(robotDeliveries.every(item => item.options.trigger === 'piggyback'), true);
+  assert.equal(deliveries.slice(baseline).some(item => item.event.type === 'absolute-solver.message'), false);
+  assert.equal(peer.frames.some(frame => frame.t === 'delta' && String(frame.text || '').includes('look_left_and_center')), false);
+
+  const announcementsBefore = world.announcementQueue.stats().delivered;
+  const tap = world.outputTap();
+  tap.onEvent({ type: 'response.output_text.delta', delta: 'persona reply' });
+  assert.equal((await peer.waitFor(frame => frame.t === 'delta' && frame.text === 'persona reply')).text, 'persona reply');
+  await delay(150);
+  assert.equal(world.announcementQueue.stats().delivered, announcementsBefore);
+  assert.equal(deliveries.some(item => item.event.type === 'absolute-solver.message' && item.event.text === 'persona reply'), false);
 });
 
 test('listener startup failure closes its partially created hub and leaves the active World intact', { timeout: 10000 }, async t => {
@@ -263,19 +301,16 @@ test('listener startup failure closes its partially created hub and leaves the a
   await peer.waitFor(frame => frame.type === 'welcome');
 });
 
-test('stop wakes pending approvals and receipts without reporting display success', { timeout: 10000 }, async t => {
+test('stop wakes pending receipts without reporting display success', { timeout: 10000 }, async t => {
   const { world, host, connect } = await fixture(t, { profile: 'cardputer' });
   await world.start(host);
   const peer = await connect();
   await peer.waitFor(frame => frame.type === 'welcome');
   peer.send({ type: 'message', id: 'origin2', text: 'start' });
   await peer.waitFor(frame => frame.type === 'ack' && frame.id === 'origin2');
-  const confirming = tool(world, 'solver_confirm').handler({ action });
   const notifying = tool(world, 'solver_notify').handler({ text: 'no receipt yet' });
-  await peer.waitFor(frame => frame.type === 'confirm');
   await peer.waitFor(frame => frame.type === 'notice');
   await world.stop();
-  assert.equal(JSON.parse(await confirming).decision, 'deny');
   const result = JSON.parse(await notifying);
   assert.equal(result.sent, 1);
   assert.equal(result.acked, 0);

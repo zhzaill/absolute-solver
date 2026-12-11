@@ -20,6 +20,8 @@
     "./runtime-config": "./src/runtime-config.js",
     "./profiles": "./src/profiles/index.js",
     "./adapters": "./src/adapters.js",
+    "./adapters/sim": "./src/adapters/sim.js",
+    "./adapters/kiss": "./src/adapters/kiss.js",
     "./profiles/cardputer": "./src/profiles/cardputer.js",
     "./profiles/web": "./src/profiles/web.js",
     "./asr": "./src/asr.js",

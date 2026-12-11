@@ -5,7 +5,7 @@ export const CARDPUTER_PROFILE = Object.freeze({
   serverName: 'cortico-world-cardputer',
   helloDefaults: Object.freeze({
     deviceKind: 'cardputer',
-    caps: Object.freeze(['text', 'confirm', 'display']),
+    caps: Object.freeze(['text', 'display']),
   }),
   senderKeyFor(deviceKind) {
     const kind = String(deviceKind || 'cardputer');

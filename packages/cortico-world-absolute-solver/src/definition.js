@@ -24,8 +24,8 @@ export const ABSOLUTE_SOLVER = {
       description: 'profile 设备键盘或 ASR 的用户消息；默认 interrupt，mode=queue 时 piggyback。',
       trigger: 'interrupt',
     }, {
-      type: 'absolute-solver.device-result',
-      description: '主机设备适配器的原任务终态。保留 requestId、correlationId、taskId、physical 和模拟证据；缺回执不会伪造成功。',
+      type: 'absolute-solver.robot-event',
+      description: '原生机器语义跃迁（started/completed/interrupted/failed/abnormal/preempted/stopped），保留 callId、原生 taskId 和 simulated；有界队列可丢弃旧项。',
       trigger: 'piggyback',
     }],
   },

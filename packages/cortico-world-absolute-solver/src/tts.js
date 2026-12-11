@@ -65,6 +65,7 @@ export class TtsAdapter {
 
     const chunks = [];
     for (const segment of segments) {
+      signal?.throwIfAborted();
       const audio = await this.#one(segment, signal);
       chunks.push(audio.pcm);
     }

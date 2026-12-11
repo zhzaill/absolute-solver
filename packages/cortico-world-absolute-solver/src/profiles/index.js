@@ -11,7 +11,7 @@ export function registerProfile(profile) {
       typeof profile.serverName !== 'string' || !profile.serverName ||
       typeof profile.senderKeyFor !== 'function' || !profile.helloDefaults ||
       !Array.isArray(profile.helloDefaults.caps) ||
-      profile.helloDefaults.caps.some(cap => !['text', 'audio', 'confirm', 'display'].includes(cap))) {
+      profile.helloDefaults.caps.some(cap => !['text', 'audio', 'display'].includes(cap))) {
     throw new Error('Invalid wire-v1 device profile');
   }
   if (profiles.has(profile.id)) throw new Error(`Profile already registered: ${profile.id}`);

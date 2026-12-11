@@ -7,7 +7,7 @@ import { appendFile, mkdir } from 'node:fs/promises';
 import { dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
-import { DeviceHub, ApprovalStore } from 'absolute-solver-core';
+import { DeviceHub } from 'absolute-solver-core';
 import { DEVICE_CONFIG_GROUP, DEVICE_DEFAULTS, DEVICE_LIMITS, validateDeviceConfig } from './runtime-config.js';
 import { resolveProfile } from './profiles/index.js';
 import { AsrAdapter } from './asr.js';
@@ -17,7 +17,7 @@ const ENV_PROMPT_FILE = fileURLToPath(new URL('./RUNTIME_PROMPT.md', import.meta
 const ROUND_TEXT_LIMIT = 200_000;
 const NOOP_LOG = { trace() {}, debug() {}, info() {}, warn() {}, error() {} };
 
-function clampInt(value, fallback, min, max) {
+export function clampInt(value, fallback, min, max) {
   const number = Number(value);
   return Number.isInteger(number) ? Math.min(max, Math.max(min, number)) : fallback;
 }
@@ -65,8 +65,6 @@ export class DeviceWorldRuntime {
     this.serverState = 'offline';
     this.serverPort = null;
     this.lastError = null;
-    this.roundText = '';
-    this.roundTextOverflow = false;
     this.eventLogPath = '';
     this.factChain = Promise.resolve();
   }
@@ -82,8 +80,6 @@ export class DeviceWorldRuntime {
     const token = String(this.value('token') || '');
     const maxFrameBytes = Number(this.value('maxFrameBytes'));
     this.eventLogPath = this.resolveDataPath(String(this.value('eventLogPath') || ''));
-    const approvalsPath = this.resolveDataPath(`${this.id}-approvals.json`);
-    const approvals = this.deps.createApprovals?.(approvalsPath) || new ApprovalStore(approvalsPath);
     const asrOptions = {
       url: String(this.value('asrUrl') || ''),
       model: String(this.value('asrModel') || ''),
@@ -111,7 +107,7 @@ export class DeviceWorldRuntime {
         settings,
         serverName: this.profile.serverName,
         helloDefaults: this.profile.helloDefaults,
-        log, asr, tts, approvals,
+        log, asr, tts,
         pushUserMessage: (input) => this.pushUserMessage(input),
         fact: (type, data) => this.fact(type, data),
       });
@@ -161,8 +157,6 @@ export class DeviceWorldRuntime {
     this.server = null;
     this.hub = null;
     this.serverState = 'offline';
-    this.roundText = '';
-    this.roundTextOverflow = false;
     try { hub?.close(); } catch (error) {
       this.host?.log?.warn?.(`关闭 ${this.label} 中控时出错`, { err: error });
     }
@@ -180,7 +174,7 @@ export class DeviceWorldRuntime {
         [`${this.id}.status`]: '中控尚未启动。',
         [`${this.id}.devices`]: '没有在线设备。',
         [`${this.id}.audio`]: '上行 ASR 与下行 TTS 都未启用。',
-        [`${this.id}.tools`]: `设备离线时 ${this.toolName('notify')} 不会伪造成功，${this.toolName('confirm')} 直接返回拒绝。`,
+        [`${this.id}.tools`]: `设备离线时 ${this.toolName('notify')} 明确失败。机器人工具只返回 accepted；开始、完成、失败只从 absolute-solver.robot-event 获知。`,
       };
     }
     const devices = state.devices.filter((device) => device.state === 'ready');
@@ -193,7 +187,7 @@ export class DeviceWorldRuntime {
       [`${this.id}.audio`]: state.asr.enabled
         ? (state.tts.enabled ? '上行 ASR 与下行 TTS 已配置；录音与放音互斥，先结束录音再放音。' : '上行 ASR 已配置；下行 TTS 未配置。')
         : (state.tts.enabled ? '下行 TTS 已配置；上行 ASR 未配置。' : '上行 ASR 与下行 TTS 都未配置。'),
-      [`${this.id}.tools`]: `${this.toolName('notify')} 把通知推到发起设备并等 notice_ack；${this.toolName('confirm')} 绑定动作摘要并返回 digest/nonce，高风险只允许同意一次；${this.toolName('speak')} 下行 TTS 并等 playback_ack。`,
+      [`${this.id}.tools`]: `${this.toolName('notify')} 把通知推到发起设备并等 notice_ack；${this.toolName('speak')} 下行 TTS 并等 playback_ack。${this.value('ttsAuto') === true ? '自动朗读已开启，不要再调用 speak 重复播放正文。' : ''} 机器人工具只返回 accepted；开始、完成、失败只从 absolute-solver.robot-event 获知。`,
     };
   }
 
@@ -234,46 +228,9 @@ export class DeviceWorldRuntime {
         },
       },
       {
-        name: this.toolName('confirm'),
-        tags: ['act'],
-        barrierAfter: true,
-        description: '请求发起设备审批一个规范化动作。返回 decision、digest、nonce；执行端必须在产生副作用前 consumeApproval，且执行内容必须与 action 摘要一致。高风险动作只给 1=同意一次 / 2=拒绝，禁止本会话/永久。没有设备、超时或断开都按拒绝返回。',
-        parameters: {
-          type: 'object',
-          additionalProperties: false,
-          properties: {
-            action: {
-              type: 'object',
-              additionalProperties: false,
-              properties: {
-                tool: { type: 'string', description: '工具名，例如 shell.exec。' },
-                args: { type: 'object', description: '规范化后的工具参数；执行时必须完全一致。' },
-                target: { type: 'string', description: '执行目标，例如 host-166。' },
-                risk: { type: 'string', enum: ['read', 'write', 'destructive', 'deploy', 'motion', 'network', 'credential', 'publish'], description: '风险级别；除 read 外都按高风险处理。' },
-                summary: { type: 'string', maxLength: 200, description: '设备屏上显示的一句话动作摘要（1-200 字符）。' },
-              },
-              required: ['tool', 'args', 'target', 'risk', 'summary'],
-            },
-            allowRemember: { type: 'boolean', description: '低风险 read 动作是否允许本会话/永久；默认 true，但高风险强制 false。' },
-            timeoutMs: { type: 'integer', minimum: 1000, maximum: 600000, description: '等待设备的毫秒数；省略用配置值。' },
-          },
-          required: ['action'],
-        },
-        handler: async (args) => {
-          const hub = this.hub;
-          if (!hub) return JSON.stringify({ decision: 'deny', reason: 'hub_offline' });
-          const result = await hub.requestConfirm({
-            action: args.action,
-            allowRemember: args.allowRemember !== false,
-            timeoutMs: args.timeoutMs,
-          });
-          return JSON.stringify(result);
-        },
-      },
-      {
         name: this.toolName('devices'),
         tags: ['read'],
-        description: '读取中控连接事实：在线设备、发起设备、能力、录音放音状态、最近阶段、待确认/待 L2 回执。不返回 token。',
+        description: '读取中控连接事实：在线设备、发起设备、录音放音状态和最近阶段。机器人结果只从 absolute-solver.robot-event 获知，这里没有任务状态查询。',
         parameters: { type: 'object', additionalProperties: false, properties: {} },
         handler: async () => JSON.stringify(this.hub?.state() ?? {
           state: this.serverState,
@@ -281,7 +238,6 @@ export class DeviceWorldRuntime {
           ready: 0,
           asr: { enabled: false },
           tts: { enabled: false },
-          approvals: [],
         }),
       },
       {
@@ -310,34 +266,22 @@ export class DeviceWorldRuntime {
   }
 
   /**
-   * 主 session 的输出旁路。Core 每批投递时现取；没有 ready 设备就返回 undefined，
-   * 下游不会为一条空管道做工作。
-   *
-   * `roundText` 只为 ttsAuto 服务：累积本轮正文，onRoundEnd 时整段合成。它不参与
-   * delta 下屏——下屏是逐增量转发的，不等待整轮。超过 200k 字符后停止累积并标记
-   * overflow；本轮 ttsAuto 会跳过，不朗读半句。这不会截断设备已经收到的 delta。
+   * Persona text streams immediately. Optional auto speech keeps one bounded
+   * round buffer and synthesizes it once at round end through the existing
+   * `TtsAdapter.synthesize()`; machine announcements never travel through here.
    */
   outputTap() {
-    if (!this.hub || !this.hub.originSession()) {
-      // 没有发起设备时不往外发；不把上一轮的正文当本轮朗读。
-      this.roundText = '';
-      this.roundTextOverflow = false;
-      return undefined;
-    }
+    if (!this.hub || !this.hub.originSession()) return undefined;
+    let roundText = '';
+    const autoSpeech = () => this.value('ttsAuto') === true && this.hub?.tts?.enabled === true;
     return {
       onEvent: (event) => {
-        if (event?.type === 'response.output_text.delta' || event?.type === 'response.refusal.delta') {
-          const text = typeof event.delta === 'string' ? event.delta : '';
-          if (!text) return;
-          const refusal = event.type === 'response.refusal.delta';
-          this.hub?.streamDelta(text, refusal ? { refusal: true } : {});
-          if (this.roundText.length < ROUND_TEXT_LIMIT) {
-            this.roundText += text;
-            if (this.roundText.length >= ROUND_TEXT_LIMIT) this.roundTextOverflow = true;
-          } else {
-            this.roundTextOverflow = true;
-          }
-        }
+        if (event?.type !== 'response.output_text.delta' && event?.type !== 'response.refusal.delta') return;
+        const text = typeof event.delta === 'string' ? event.delta : '';
+        if (!text) return;
+        this.hub?.streamDelta(text, event.type === 'response.refusal.delta' ? { refusal: true } : {});
+        if (!autoSpeech()) return;
+        if (roundText.length < ROUND_TEXT_LIMIT) roundText += text.slice(0, ROUND_TEXT_LIMIT - roundText.length);
       },
       externalizes: (event) => (
         event?.type === 'response.output_text.delta'
@@ -346,24 +290,78 @@ export class DeviceWorldRuntime {
       ),
       onRoundEnd: () => {
         this.hub?.streamRoundEnd();
-        const text = this.roundText;
-        const overflow = this.roundTextOverflow;
-        this.roundText = '';
-        this.roundTextOverflow = false;
-        if (!overflow && this.value('ttsAuto') === true && text.trim() && this.hub?.tts?.enabled) {
-          void this.hub.speak(text);
-        }
+        const text = roundText;
+        roundText = '';
+        if (!autoSpeech() || !text.trim()) return;
+        void this.hub.speak(text).then((result) => {
+          if (!result?.ok) this.fact('persona.speech_failed', { reason: result?.error ?? 'unknown' });
+        }).catch((error) => {
+          this.fact('persona.speech_failed', { reason: error instanceof Error ? error.message : 'unknown' });
+        });
       },
       onAbort: (reason) => {
+        roundText = '';
         this.hub?.streamAbort(reason);
-        this.roundText = '';
-        this.roundTextOverflow = false;
       },
     };
   }
 
   onRunPhase(phase) {
     this.hub?.streamPhase(phase);
+  }
+
+  /**
+   * Read-only view of what the hub sees. It is assembled from the hub's own snapshot, so the
+   * panel costs a copy and never inserts itself between a device and the persona.
+   */
+  monitorSnapshot() {
+    const state = this.hub?.state() ?? {};
+    const devices = Array.isArray(state.devices) ? state.devices : [];
+    return {
+      at: new Date().toISOString(),
+      transport: {
+        state: state.state ?? this.serverState,
+        bind: state.bind ?? this.value('bind'),
+        port: state.port ?? this.serverPort,
+        maxFrameBytes: state.maxFrameBytes ?? this.value('maxFrameBytes'),
+      },
+      devices: devices.map((device) => ({
+        deviceId: device.deviceId ?? null,
+        kind: device.kind ?? device.deviceKind ?? null,
+        state: device.state ?? null,
+        ready: device.ready === true,
+        simulated: device.simulated === true,
+        caps: Array.isArray(device.caps) ? device.caps : [],
+      })),
+      ready: state.ready ?? 0,
+      recording: state.recording ?? 0,
+      speakerBusy: state.speakerBusy === true,
+      conversationActive: state.conversationActive === true,
+      asr: state.asr ?? { enabled: false },
+      tts: state.tts ?? { enabled: false },
+      phase: state.lastPhase ?? null,
+      pending: {
+        notices: Array.isArray(state.pendingNotices) ? state.pendingNotices.length : 0,
+        playbacks: Array.isArray(state.pendingPlaybacks) ? state.pendingPlaybacks.length : 0,
+      },
+    };
+  }
+
+  invokeMonitor(panel, method) {
+    if (panel !== 'monitor') throw new Error('unknown_panel');
+    if (method !== 'snapshot') throw new Error('unknown_method');
+    return this.monitorSnapshot();
+  }
+
+  streamMonitor(panel, socket) {
+    if (panel !== 'monitor') { socket.close('unknown_panel'); return; }
+    const push = () => {
+      try { socket.send(JSON.stringify(this.monitorSnapshot())); } catch { /* the socket is gone */ }
+    };
+    push();
+    const timer = setInterval(push, 1000);
+    timer.unref?.();
+    socket.onClose(() => clearInterval(timer));
   }
 
   webUi(language = 'zh') {
@@ -377,10 +375,8 @@ export class DeviceWorldRuntime {
       ready: 0,
       recording: 0,
       speakerBusy: false,
-      pendingConfirms: [],
       asr: { enabled: false },
       tts: { enabled: false },
-      approvals: [],
       lastPhase: null,
     };
     return {
@@ -411,15 +407,26 @@ export class DeviceWorldRuntime {
       badges: [
         { label: isEn ? 'Port' : '端口', value: state.port ?? '—', tone: 'plain' },
         { label: isEn ? 'Frame' : '单帧', value: `${state.maxFrameBytes} B`, tone: 'plain' },
-        { label: isEn ? 'Pending' : '待审批', value: state.pendingConfirms.length, tone: state.pendingConfirms.length ? 'on' : 'plain' },
       ],
+      panels: [
+        {
+          id: 'monitor',
+          title: isEn ? 'Link monitor' : '链路监控',
+          description: isEn
+            ? 'Read-only facts about devices, events and transport. It never sits in the forwarding path.'
+            : '设备、事件与传输的实时事实。只读，不进入转发路径。',
+          getMethods: ['snapshot'],
+        },
+      ],
+      invoke: (panel, method) => this.invokeMonitor(panel, method),
+      stream: (panel, socket) => this.streamMonitor(panel, socket),
       promptDocs: [
         {
           key: `worlds.${this.id}.${this.id === 'cardputer' ? 'envPrompt' : 'devicePrompt'}`,
           title: isEn ? `${this.id === 'cardputer' ? 'Cardputer' : this.label} link` : `${this.label} · 通信契约`,
           description: isEn
-            ? 'How device messages arrive and how to push notices and approvals back.'
-            : '设备消息怎么进来，通知与审批怎么回到设备。',
+            ? 'How device messages arrive and how notices return to the device.'
+            : '设备消息怎么进来，通知怎么回到设备。',
           path: this.promptFile,
           role: 'envPrompt',
           vars: [

@@ -1,17 +1,26 @@
-Absolute Solver Host 投影为同一可信局域网提供 Coo 原生桌宠页面和只读服务目录。
+Absolute Solver 是一个**集线器**。
 
-当前投影网页：{{absolute-solver.projectionUrl}}
-只读服务目录：{{absolute-solver.directoryUrl}}
-当前目录状态：{{absolute-solver.status}}
-当前投影与位置事实：{{absolute-solver.environment}}
+它把设备消息、事件与回复在 Coo 与设备之间原样转送，并把这些链路的状态摊开给人看。
+它不规划、不排队、不执行任务，也不替任何人决定动作——流水向前，它只在岸边看着。
 
-使用方式：
-- 用户要打开 Coo 桌宠、原生菜单、打字交互、气泡或动作时，提供“当前投影网页”链接。
-- 用户要查看 Cortico/Coo、ASR、LLM、TTS 等服务是否在线时，提供“只读服务目录”链接；需要刷新实际状态时调用 `solver_services`。
-- 投影网页复用 Coo 原有交互和 TTS；LAN 浏览器的声音由打开该网页的设备播放。普通 HTTP LAN 地址不满足浏览器麦克风安全上下文要求，语音采集需 HTTPS 且设备信任证书。
+连接：{{absolute-solver.transport}}
+设备：{{absolute-solver.devices}}
+音频：{{absolute-solver.audio}}
+{{absolute-solver.tools}}
 
-目录中的在线状态来自服务健康请求；Host 在线、服务在线和用户授权是不同事实。目录、访问许可与网页投影是本 World 的能力；本 World 同时持有设备 hub 和 WebSocket 传输，协议、会话、审批与回执由内部 core 引擎提供。设备链路状态见设备通信说明，网页目录状态不能作为设备已显示/播放/执行的证据。
+## 它在做什么
 
-访问另一台 Host 上的 TTS 或 ASR 前，使用 `solver_request_access` 提出一次具名请求，并用 `solver_access_status` 读取状态。许可由目标 Host 本地确认。工具不会返回 grant、凭据或完整音频；实际 TTS/ASR 请求仍由现有插件发往 Host Agent。
+- 设备发来的消息以 `absolute-solver.message` 到达；你的回复正文自动回到发起设备。
+- 机器人的动作只经工具表达意图；结果只从 `absolute-solver.robot-event` 获知。
+- 网页投影、只读服务目录、跨 Host 访问许可与串门仍是它持有的能力，但都是**旁路**：打开页面、读目录、申请访问都不会改变正在转送的数据，也不该被当成动作已执行。
+- 音频可以跨局域网送到另一台机器，播放回执与屏幕回执是两条独立事实。
 
-Coo 串门由 Cortico Persona 决定。Host 上线只是一条环境事实，不会自动发起访问。需要串门时使用 `solver_request_visit`；服务器本地确认后，读取 `solver_environment` 获取已生效的位置、投影、音频输出和租约事实。需要返回时使用 `solver_return_visit`。状态快照在重连后重新读取，不依赖事件是否送达。
+## 口径
+
+- 只引用工具返回与事件里出现过的字段；没有的字段就是不知道。
+- `accepted` 不是完成；`sent` 不是已显示；在线不是有人在场。
+- 除非用户明确要看，不要为了「确认一下」去读链路状态；没有事件就说明没有值得报告的变化。
+
+## 面板
+
+Coo 的 World 页面按连接、设备、音频分别显示状态灯。它们是观测，不是控制；灯灭不等于设备关机，灯亮也不等于动作完成。

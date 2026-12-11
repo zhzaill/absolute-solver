@@ -21,6 +21,14 @@ export const DEVICE_DEFAULTS = {
   ttsAuto: false,
   eventLogPath: 'absolute-solver-events.jsonl',
   adapterModules: [],
+  robotAdapter: 'sim',
+  kissConsoleUrl: 'http://127.0.0.1:8090',
+  kissTokenSecret: 'MICRODUCK_PERFORMANCE_TOKEN',
+  kissProfileId: '',
+  kissPhysical: false,
+  robotEventQueueCapacity: 64,
+  robotEventIntervalMs: 100,
+  robotAnnouncementQueueCapacity: 8,
 };
 
 export const DEVICE_LIMITS = Object.freeze({
@@ -31,12 +39,13 @@ export const DEVICE_LIMITS = Object.freeze({
   heartbeatMaxMissed: [1, 10],
   idempotencyTtlMs: [60000, 7 * 24 * 60 * 60 * 1000],
   maxClients: [1, 64],
-  confirmTimeoutMs: [1000, 600000],
   noticeAckTimeoutMs: [500, 60000],
   playbackAckTimeoutMs: [1000, 120000],
-  actionResultTimeoutMs: [500, 120000],
   audioMaxSeconds: [1, 600],
   audioIdleTimeoutMs: [500, 30000],
+  robotEventQueueCapacity: [1, 256],
+  robotEventIntervalMs: [100, 1000],
+  robotAnnouncementQueueCapacity: [1, 64],
 });
 
 export function isLoopback(bind) {
@@ -47,6 +56,9 @@ export function validateDeviceConfig(cfg = {}) {
   const values = { ...DEVICE_DEFAULTS, ...cfg };
   resolveProfile(values.profile);
   validateAdapterModules(values.adapterModules);
+  if (!['sim', 'kiss'].includes(values.robotAdapter)) throw new Error('invalid robotAdapter');
+  if (typeof values.kissPhysical !== 'boolean') throw new Error('invalid kissPhysical');
+  validateHttpBase(String(values.kissConsoleUrl || ''), 'KISS 地址');
   if (!String(values.bind || '').trim()) throw new Error('Absolute Solver 监听地址不能为空');
   if (!String(values.token || '') && !isLoopback(values.bind)) {
     throw new Error('Absolute Solver token 为空；绑定非回环地址时必须配置 token');
@@ -77,6 +89,11 @@ export function bindOptions(language = 'zh') {
 }
 
 const properties = {
+  robotAdapter: { type: 'string', enum: ['sim', 'kiss'], title: '机器人适配器', 'x-hot': false },
+  kissConsoleUrl: { type: 'string', title: 'KISS 地址', 'x-hot': false },
+  kissTokenSecret: { type: 'string', title: 'KISS 密钥名称', 'x-hot': false },
+  kissProfileId: { type: 'string', title: 'KISS 现场 profile ID', 'x-hot': false },
+  kissPhysical: { type: 'boolean', title: 'KISS 真机执行', 'x-hot': false },
   profile: { type: 'string', title: '设备 profile', description: 'web/cardputer 或主机显式注册的 profile。profile 只描述方言；新设备类型可直接用 web，缺省能力只有 text。', 'x-hot': false },
   adapterModules: { type: 'array', title: '主机设备适配器', description: '可信本机模块：module、exportName、options。不会由设备消息动态加载；修改需重启。', maxItems: 16, items: { type: 'object', additionalProperties: false, properties: { module: { type: 'string' }, exportName: { type: 'string' }, options: { type: 'object' } }, required: ['module'] }, 'x-hot': false },
   bind: { type: 'string', title: '监听地址', description: '默认仅本机；绑定局域网地址必须配置 token。', 'x-options': 'absolute-solver.bind', 'x-hot': false },
@@ -95,9 +112,11 @@ const titles = {
   port: '监听端口', maxFrameBytes: '单帧上限 · 字节', helloTimeoutMs: 'hello 超时 · ms',
   heartbeatMs: '心跳间隔 · ms', heartbeatMaxMissed: '允许漏接心跳次数',
   idempotencyTtlMs: '消息幂等窗口 · ms', maxClients: '最大连接数',
-  confirmTimeoutMs: '审批等待 · ms', noticeAckTimeoutMs: '通知回执等待 · ms',
-  playbackAckTimeoutMs: '播放回执等待 · ms', actionResultTimeoutMs: '动作结果等待 · ms',
+  noticeAckTimeoutMs: '通知回执等待 · ms',
+  playbackAckTimeoutMs: '播放回执等待 · ms',
   audioMaxSeconds: '单次录音上限 · 秒', audioIdleTimeoutMs: '录音空闲超时 · ms',
+  robotEventQueueCapacity: '机器事件队列容量', robotEventIntervalMs: '机器事件投递间隔 · ms',
+  robotAnnouncementQueueCapacity: '机器播报队列容量',
 };
 const restartKeys = new Set(['port', 'maxFrameBytes']);
 for (const [key, [minimum, maximum]] of Object.entries(DEVICE_LIMITS)) {
@@ -110,7 +129,7 @@ export const DEVICE_CONFIG_GROUP = {
   schema: {
     type: 'object',
     title: 'Absolute Solver',
-    description: 'World 持有设备连接、Coo 事件接线与审批回执；profile 只决定设备方言。',
+    description: 'World 持有设备连接、Coo 事件接线与机器人语义事件；profile 只决定设备方言。',
     properties: Object.fromEntries(Object.entries(properties).map(([key, schema]) => [`worlds.absolute-solver.${key}`, schema])),
   },
 };
