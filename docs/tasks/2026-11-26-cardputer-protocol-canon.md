@@ -1,5 +1,10 @@
 # Cardputer 协议正典对齐（下一批）
 
+> **已被取代（2026-12-06）**：本文是历史任务记录，其中 `confirm` 帧、
+> `consumeApproval`、审批 digest/nonce 和 `cp_confirm` 已删除。当前机器人契约见
+> [`docs/ARCHITECTURE.md`](../../ARCHITECTURE.md) 与
+> [`docs/DEVICE-ADAPTERS.md`](../../DEVICE-ADAPTERS.md)；不得按本文恢复审批链。
+
 日期：2026-11-26
 状态：**in_progress（2026-11-27 host-side 已对齐；Ayxi 固件协议层与真实设备验收待完成）**
 架构来源：`docs/ARCHITECTURE.md`

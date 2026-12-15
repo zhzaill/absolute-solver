@@ -104,7 +104,7 @@ try {
 import assert from 'node:assert/strict';
 import { readFile, realpath } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { DeviceHub, normalizeAction } from 'absolute-solver-core';
+import { DeviceHub, BoundedSemanticEventQueue, normalizeDeviceDescriptor } from 'absolute-solver-core';
 
 const directory = new URL('./node_modules/absolute-solver-core/', import.meta.url);
 const metadata = JSON.parse(await readFile(new URL('package.json', directory), 'utf8'));
@@ -114,11 +114,17 @@ for (const subpath of Object.keys(metadata.exports)) {
   assert.ok(resolved.startsWith(fileURLToPath(directory)), specifier + ' must resolve inside the installed archive');
   await import(specifier, subpath === './package.json' ? { with: { type: 'json' } } : {});
 }
-assert.equal(typeof normalizeAction, 'function');
+assert.equal(typeof normalizeDeviceDescriptor, 'function');
+assert.equal(typeof BoundedSemanticEventQueue, 'function');
+const queue = new BoundedSemanticEventQueue({ capacity: 1, intervalMs: 100 });
+queue.offer({ type: 'probe' });
+queue.offer({ type: 'next' });
+assert.equal(queue.stats().dropped, 1);
+queue.close();
 const hub = new DeviceHub();
 hub.close();
 assert.equal(hub.closed, true);
-console.log('Installed package: all ' + Object.keys(metadata.exports).length + ' public exports and DeviceHub construction passed.');
+console.log('Installed package: all ' + Object.keys(metadata.exports).length + ' public exports, bounded queue and DeviceHub construction passed.');
 `);
   run(process.execPath, ['verify-exports.mjs'], coreConsumer);
 
@@ -174,8 +180,8 @@ console.log('Installed package: all ' + Object.keys(metadata.exports).length + '
   await copyFile(join(repository, 'tools', 'adapters-package-smoke.mjs'), join(worldConsumer, 'adapters-package-smoke.mjs'));
   run(process.execPath, ['adapters-package-smoke.mjs', ...(microduckArchive ? ['--microduck'] : [])], worldConsumer);
   console.log(process.argv.includes('--adapters-only')
-    ? 'Packaged adapter combination passed external installation, Cardputer shell, unfamiliar device kind and optional Microduck task correlation (focused run: core tests/demo/doctor and legacy World transport smoke skipped; simulated; physical acceptance not run; not published).'
-    : 'Packaged world passed external archive installation and definition/create/start + WebSocket hello/message/delta/confirm/receipt, plus adapter combination checks (simulated; physical acceptance not run; npm publication remains a separate release step).');
+    ? 'Packaged adapter combination passed external installation, Cardputer shell, built-in sim/KISS exports, unfamiliar device kind and optional Microduck contract check (focused run: core tests/demo/doctor and World transport smoke skipped; simulated; physical acceptance not run; not published).'
+    : 'Packaged world passed external archive installation and definition/create/start + WebSocket hello/message/delta/robot intent/semantic events/receipt, plus adapter combination checks (simulated; physical acceptance not run; npm publication remains a separate release step).');
 } finally {
   await rm(temporaryDirectory, { recursive: true, force: true });
 }

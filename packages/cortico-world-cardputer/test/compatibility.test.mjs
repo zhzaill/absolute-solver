@@ -41,7 +41,7 @@ test('CardputerHub keeps its server name and legacy hello defaults', async (t) =
   const welcome = socket.frames.find((frame) => frame.type === 'welcome');
   assert.equal(welcome.server, 'cortico-world-cardputer');
   assert.equal(socket.session.deviceKind, 'cardputer');
-  assert.deepEqual([...socket.session.caps], ['text', 'confirm', 'display']);
+  assert.deepEqual([...socket.session.caps], ['text', 'display']);
 });
 
 test('legacy validateHello export applies Cardputer defaults', () => {
@@ -51,5 +51,5 @@ test('legacy validateHello export applies Cardputer defaults', () => {
 
   assert.equal(result.ok, true);
   assert.equal(result.value.deviceKind, 'cardputer');
-  assert.deepEqual(result.value.caps, ['text', 'confirm', 'display']);
+  assert.deepEqual(result.value.caps, ['text', 'display']);
 });

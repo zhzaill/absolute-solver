@@ -54,7 +54,6 @@ export const CARDPUTER = {
       ['heartbeatMaxMissed', 1, 10],
       ['idempotencyTtlMs', 60000, 7 * 24 * 60 * 60 * 1000],
       ['maxClients', 1, 64],
-      ['confirmTimeoutMs', 1000, 600000],
       ['audioMaxSeconds', 1, 600],
       ['audioIdleTimeoutMs', 500, 30000],
     ]) {
@@ -91,34 +90,6 @@ export const CARDPUTER = {
         },
       },
       {
-        name: 'cp_confirm',
-        summary: '让掌机审批一个绑定动作摘要的请求',
-        tags: ['act'],
-        description:
-          '请求发起设备审批一个规范化动作。返回 decision、digest、nonce；执行端必须在产生副作用前 consumeApproval，且执行内容必须与 action 摘要一致。高风险动作只给 1=同意一次 / 2=拒绝，禁止本会话/永久。没有设备、超时或断开都按拒绝返回。',
-        parameters: {
-          type: 'object',
-          additionalProperties: false,
-          properties: {
-            action: {
-              type: 'object',
-              additionalProperties: false,
-              properties: {
-                tool: { type: 'string', description: '工具名，例如 shell.exec。' },
-                args: { type: 'object', description: '规范化后的工具参数；执行时必须完全一致。' },
-                target: { type: 'string', description: '执行目标，例如 host-166。' },
-                risk: { type: 'string', enum: ['read', 'write', 'destructive', 'deploy', 'motion', 'network', 'credential', 'publish'], description: '风险级别；除 read 外都按高风险处理。' },
-                summary: { type: 'string', maxLength: 200, description: '设备屏上显示的一句话动作摘要（1-200 字符）。' },
-              },
-              required: ['tool', 'args', 'target', 'risk', 'summary'],
-            },
-            allowRemember: { type: 'boolean', description: '低风险 read 动作是否允许本会话/永久；默认 true，但高风险强制 false。' },
-            timeoutMs: { type: 'integer', minimum: 1000, maximum: 600000, description: '等待设备的毫秒数；省略用配置值。' },
-          },
-          required: ['action'],
-        },
-      },
-      {
         name: 'cp_speak',
         summary: '把文本念到掌机并等播放回执',
         tags: ['act'],
@@ -138,7 +109,7 @@ export const CARDPUTER = {
         summary: '读取掌机连接、发起设备与 L2 等待事实',
         tags: ['read'],
         description:
-          '读取中控连接事实：在线设备、发起设备、能力、录音放音状态、最近阶段、待确认/待 L2 回执。不返回 token。',
+          '读取中控连接事实：在线设备、发起设备、能力、录音放音状态、最近阶段和待 L2 回执。不返回 token。',
         parameters: { type: 'object', additionalProperties: false, properties: {} },
       },
     ],

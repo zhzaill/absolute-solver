@@ -1,6 +1,29 @@
 /** Deterministic verification of recorded feedback. No transport or execution. */
 import { createHash } from 'node:crypto';
-import { canonicalJson } from './action.js';
+
+/** Offline-only stable JSON for hashing recorded facts; never an approval digest. */
+function canonicalJson(value) {
+  if (value === null) return 'null';
+  if (typeof value === 'string') return JSON.stringify(value);
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) throw new Error('trace contains a non-finite number');
+    return JSON.stringify(value);
+  }
+  if (typeof value === 'boolean') return value ? 'true' : 'false';
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+  if (typeof value === 'object') {
+    const parts = [];
+    for (const key of Object.keys(value).sort()) {
+      const item = value[key];
+      if (item === undefined || typeof item === 'function' || typeof item === 'symbol') {
+        throw new Error(`trace field ${key} is not serializable`);
+      }
+      parts.push(`${JSON.stringify(key)}:${canonicalJson(item)}`);
+    }
+    return `{${parts.join(',')}}`;
+  }
+  throw new Error(`unsupported trace type: ${typeof value}`);
+}
 
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const scalar = value => value === null || ['string', 'boolean'].includes(typeof value) || Number.isFinite(value);

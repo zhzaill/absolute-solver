@@ -1,6 +1,6 @@
 # Absolute Solver Protocol v1
 
-> 本文只定义 Rust Hub 的 WebSocket/HTTP 线协议。设备 profile、模型位置、完成证据（L0–L3）、受众与审批摘要以 [`docs/ARCHITECTURE.md`](ARCHITECTURE.md) 为唯一正典；Cardputer 设备协议是另一份契约，见 `packages/cortico-world-cardputer/CORE.md`。
+> 本文只定义 Rust Hub 的 WebSocket/HTTP 线协议。设备 profile、模型位置、完成证据（L0–L3）、受众与机器人意图/事件边界以 [`docs/ARCHITECTURE.md`](ARCHITECTURE.md) 为唯一正典；Cardputer 设备协议是另一份契约，见 `packages/cortico-world-cardputer/CORE.md`。
 
 ## Scope
 

@@ -59,12 +59,11 @@ export const CLOSE = Object.freeze({
   heartbeatTimeout: 4409,
 });
 
-export const CAPS = Object.freeze(['text', 'audio', 'confirm', 'display']);
+export const CAPS = Object.freeze(['text', 'audio', 'display']);
 
 const DEVICE_TYPES = new Set([
   'hello',
   'message',
-  'confirm',
   'ping',
   'pong',
   'audio_start',
@@ -72,13 +71,11 @@ const DEVICE_TYPES = new Set([
   'audio_cancel',
   'notice_ack',
   'playback_ack',
-  'action_result',
 ]);
 
 const ALLOWED_FIELDS = {
   hello: new Set(['type', 'v', 'token', 'deviceId', 'deviceKind', 'fw', 'maxFrameBytes', 'caps', 'simulated']),
   message: new Set(['type', 'id', 'text', 'mode']),
-  confirm: new Set(['type', 'id', 'requestId', 'choice']),
   ping: new Set(['type', 'id']),
   pong: new Set(['type', 'id']),
   audio_start: new Set(['type', 'id', 'sampleRate', 'format', 'channels']),
@@ -86,7 +83,6 @@ const ALLOWED_FIELDS = {
   audio_cancel: new Set(['type', 'id']),
   notice_ack: new Set(['type', 'id', 'displayedAt']),
   playback_ack: new Set(['type', 'id', 'startedAt', 'finishedAt', 'bytes']),
-  action_result: new Set(['type', 'correlationId', 'ok', 'readback', 'detail']),
 };
 
 const DEVICE_ID_RE = /^[A-Za-z0-9._:-]{1,64}$/;
@@ -323,18 +319,6 @@ export function validateDeviceMessage(message, { caps = CAPS } = {}) {
     return { ok: true, value: { id: message.id, text: message.text, mode } };
   }
 
-  if (type === 'confirm') {
-    if (!isMessageId(message.id)) return bad('bad_message', 'confirm.id 必须是 1-16 位标识', null);
-    if (!isRequestId(message.requestId)) {
-      return bad('bad_message', 'confirm.requestId 必须是 1-64 位标识', null);
-    }
-    if (!Number.isInteger(message.choice) || message.choice < 1 || message.choice > 4) {
-      return bad('bad_message', 'confirm.choice 必须是 1-4', null);
-    }
-    if (!hasCap('confirm')) return bad('bad_message', '设备没有声明 confirm 能力', null);
-    return { ok: true, value: { id: message.id, requestId: message.requestId, choice: message.choice } };
-  }
-
   if (type === 'ping') {
     if (message.id !== undefined && !isMessageId(message.id)) {
       return bad('bad_message', 'ping.id 必须是 1-16 位标识', null);
@@ -402,32 +386,6 @@ export function validateDeviceMessage(message, { caps = CAPS } = {}) {
         startedAt: message.startedAt,
         finishedAt: message.finishedAt,
         bytes: message.bytes,
-      },
-    };
-  }
-
-  if (type === 'action_result') {
-    if (!isRequestId(message.correlationId)) {
-      return bad('bad_message', 'action_result.correlationId 必须是 1-64 位标识', null);
-    }
-    if (typeof message.ok !== 'boolean') {
-      return bad('bad_message', 'action_result.ok 必须是布尔值', null);
-    }
-    if (message.readback !== undefined && (message.readback === null || typeof message.readback !== 'object' || Array.isArray(message.readback))) {
-      return bad('bad_message', 'action_result.readback 必须是对象', null);
-    }
-    if (message.detail !== undefined) {
-      if (typeof message.detail !== 'string' || message.detail.length > 512) {
-        return bad('bad_message', 'action_result.detail 必须是 0-512 字符字符串', null);
-      }
-    }
-    return {
-      ok: true,
-      value: {
-        correlationId: message.correlationId,
-        ok: message.ok,
-        readback: message.readback ?? null,
-        detail: message.detail ?? '',
       },
     };
   }

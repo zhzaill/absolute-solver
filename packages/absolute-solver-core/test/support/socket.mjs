@@ -36,7 +36,7 @@ export async function connect(hub, { deviceId = 'simulated-a', ...hello } = {}) 
   const session = hub.attach(socket);
   socket.receive({
     type: 'hello', v: 1, deviceId, deviceKind: 'simulator', fw: 'test',
-    caps: ['text', 'confirm', 'display'], simulated: true, ...hello,
+    caps: ['text', 'display'], simulated: true, ...hello,
   });
   await session.chain;
   return { socket, session };

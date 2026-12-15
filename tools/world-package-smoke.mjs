@@ -74,9 +74,17 @@ class Peer {
 const deliveries = [];
 const logs = [];
 const token = 'smoke-only-device-secret';
+const until = async (predicate, timeoutMs = 5000) => {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (predicate()) return true;
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+  return predicate();
+};
 const cfg = {
   ...definition.defaults(), profile: 'cardputer', bind: '127.0.0.1', port: 0, token,
-  directoryUrl: '', eventLogPath: '', noticeAckTimeoutMs: 1000, confirmTimeoutMs: 1000,
+  directoryUrl: '', eventLogPath: '', noticeAckTimeoutMs: 1000,
 };
 await definition.preflight({ cfg });
 const world = await definition.create({ cfg, dataDir: fileURLToPath(new URL('./world-data/', import.meta.url)), secret: () => '' });
@@ -102,7 +110,7 @@ try {
   assert.equal(welcome.server, 'cortico-world-cardputer', 'the Cardputer profile must preserve firmware welcome compatibility');
   const ready = hub.state().devices.find(device => device.deviceId === 'pack-simulated');
   assert.equal(ready.deviceKind, 'cardputer');
-  assert.deepEqual(ready.caps, ['text', 'confirm', 'display']);
+  assert.deepEqual(ready.caps, ['text', 'display']);
   assert.equal(ready.simulated, true);
   console.log(JSON.stringify({ step: 'hello', profile: 'cardputer', legacyDefaults: true, ...evidence }));
 
@@ -138,17 +146,24 @@ try {
     assert.equal(typeof found?.handler, 'function', `${name} is exposed by the world`);
     return found;
   };
-  const action = { tool: 'write.smoke', args: { value: 'approved' }, target: 'simulated-memory', risk: 'write', summary: '仅验证模拟审批，不执行外部操作' };
-  const confirmation = tool('solver_confirm').handler({ action });
-  const prompt = await peer.next('confirm');
-  assert.deepEqual(prompt.options.map(option => option.key), ['1', '2']);
-  peer.send({ type: 'confirm', id: 'pack-confirm', requestId: prompt.requestId, choice: 1 });
-  const approvalValue = await confirmation;
-  const approval = typeof approvalValue === 'string' ? JSON.parse(approvalValue) : approvalValue;
-  assert.equal(approval.decision, 'allow_once');
-  assert.equal(hub.consumeApproval(approval).ok, true);
-  assert.deepEqual(hub.consumeApproval(approval), { ok: false, error: 'nonce_replayed' });
-  console.log(JSON.stringify({ step: 'confirm', consumed: true, replayRejected: true, ...evidence }));
+   assert.equal(world.tools().some(item => item.name.includes('confirm') || item.name.startsWith('solver_device_')), false);
+   assert.equal(world.tools().some(item => ['robot_status', 'task_status', 'task_cancel', 'robot_move_head'].includes(item.name)), false);
+   const motion = JSON.parse(await tool('robot_play_motion').handler({ name: 'look_left_and_center' }, { callId: 'pack-motion' }));
+   assert.equal(motion.accepted, true);
+   assert.equal(motion.state, 'accepted');
+   assert.equal(motion.simulated, true);
+   assert.ok(motion.taskId);
+   assert.equal('completed' in motion, false);
+   assert.equal('evidence' in motion, false);
+   const ownEvents = () => deliveries.filter(item => item.event.type === 'absolute-solver.robot-event' && item.event.meta.taskId === motion.taskId);
+   assert.equal(await until(() => ownEvents().some(item => item.event.meta.transition === 'completed')), true, 'completed must arrive as a semantic event');
+   assert.deepEqual(ownEvents().map(item => item.event.meta.transition), ['started', 'completed']);
+   assert.equal(ownEvents().every(item => item.event.meta.channel === 'robot.semantic' && item.options.trigger === 'piggyback'), true);
+   assert.equal(deliveries.some(item => item.event.type === 'absolute-solver.device-result'), false);
+   assert.equal(peer.frames.some(({ frame }) => frame.type === 'confirm'), false);
+   assert.equal(await until(() => peer.frames.filter(({ frame }) => frame.type === 'notice' && String(frame.text).includes('look_left_and_center')).length >= 2), true, 'machine announcements arrive as separate notices');
+   for (let index = 0; index < 2; index++) await peer.next('notice', frame => String(frame.text).includes('look_left_and_center'));
+   console.log(JSON.stringify({ step: 'robot_play_motion', state: motion.state, taskId: motion.taskId, events: ownEvents().map(item => item.event.meta.transition), announcements: 2, noConfirm: true, ...evidence }));
 
   const notification = tool('solver_notify').handler({ title: '归档验收', text: '模拟设备确认收到通知。' });
   const notice = await peer.next('notice');

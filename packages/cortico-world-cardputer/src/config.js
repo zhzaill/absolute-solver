@@ -37,12 +37,9 @@ export const DEFAULTS = {
   idempotencyTtlMs: DEFAULT_IDEMPOTENCY_TTL_MS,
   maxClients: 8,
 
-  // 审批：设备 1=同意一次 2=拒绝 3=本会话 4=永久。
-  confirmTimeoutMs: 60_000,
   // L2 回执等待窗口。
   noticeAckTimeoutMs: 5_000,
   playbackAckTimeoutMs: 15_000,
-  actionResultTimeoutMs: 10_000,
 
   // 音频（二期）。空 URL 表示这一路没接。
   asrUrl: '',
@@ -67,7 +64,7 @@ export const CONFIG_GROUP = {
     type: 'object',
     title: 'Cardputer 掌机',
     description:
-      '一条 WebSocket 中控：设备消息进 Core，模型增量、运行阶段、通知与审批回设备。改监听地址、端口或 token 需要重启这个 World。',
+      '一条 WebSocket 中控：设备消息进 Core，模型增量、运行阶段与通知回设备。改监听地址、端口或 token 需要重启这个 World。',
     properties: {
       'worlds.cardputer.bind': {
         type: 'string',
@@ -139,14 +136,6 @@ export const CONFIG_GROUP = {
         maximum: 64,
         'x-hot': false,
       },
-      'worlds.cardputer.confirmTimeoutMs': {
-        type: 'integer',
-        title: '审批等待 · ms',
-        description: '设备不回复审批时，cp_confirm 按拒绝返回。',
-        minimum: 1000,
-        maximum: 600000,
-        'x-hot': true,
-      },
       'worlds.cardputer.noticeAckTimeoutMs': {
         type: 'integer',
         title: '通知回执等待 · ms',
@@ -160,14 +149,6 @@ export const CONFIG_GROUP = {
         title: '播放回执等待 · ms',
         description: 'TTS 等设备 playback_ack 的窗口；超时按未确认失败。',
         minimum: 1000,
-        maximum: 120000,
-        'x-hot': true,
-      },
-      'worlds.cardputer.actionResultTimeoutMs': {
-        type: 'integer',
-        title: '动作结果等待 · ms',
-        description: '有副作用动作等 action_result 的窗口。',
-        minimum: 500,
         maximum: 120000,
         'x-hot': true,
       },
@@ -238,7 +219,7 @@ export const CONFIG_GROUP = {
       'worlds.cardputer.eventLogPath': {
         type: 'string',
         title: '事件日志文件',
-        description: '相对路径按 World 的 dataDir 解析；记录连接、消息、审批和音频事实，不记录 token 或正文全文。',
+        description: '相对路径按 World 的 dataDir 解析；记录连接、消息、通知和音频事实，不记录 token 或正文全文。',
         'x-hot': false,
       },
     },

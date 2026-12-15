@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { WebSocket } from 'ws';
 import definition from 'cortico-world-absolute-solver';
+import { createSimAdapter } from 'cortico-world-absolute-solver/adapters/sim';
+import { createKissAdapter } from 'cortico-world-absolute-solver/adapters/kiss';
 import cardputer from 'cortico-world-cardputer';
 
 const evidence = { simulated: true, physical: false, physicalAcceptance: 'not_run' };
@@ -27,10 +29,45 @@ const legacy = cardputer.create({ cfg: legacyCfg });
 try {
   await legacy.start({ pushEvent: async () => ({ cursor: 1 }) });
   assert.ok(legacy.tools().some(tool => tool.name === 'cp_devices'));
+  assert.equal(legacy.tools().some(tool => tool.name.includes('confirm')), false);
   assert.equal(legacy.profile.id, 'cardputer');
   assert.equal(legacy.configGroup.owner, 'world:cardputer');
 } finally { await legacy.stop(); }
 console.log(JSON.stringify({ step: 'installed-cardputer-compatibility-shell', ...evidence }));
+
+// Public built-in adapters must also be present in the installed archive.
+const simulatedWorld = definition.create({ cfg: { ...definition.defaults(), directoryUrl: '', port: 0, eventLogPath: '' } });
+const robotEvents = [];
+try {
+  await simulatedWorld.registerAdapter(createSimAdapter());
+  await simulatedWorld.start({ pushEvent: async event => { robotEvents.push(event); return { cursor: robotEvents.length }; } });
+  const tools = simulatedWorld.tools();
+  assert.equal(tools.some(tool => tool.name.includes('confirm') || tool.name.startsWith('solver_device_')), false);
+  assert.equal(tools.some(tool => ['robot_status', 'task_status', 'task_cancel', 'robot_move_head'].includes(tool.name)), false);
+  const motion = tools.find(tool => tool.name === 'robot_play_motion');
+  const invoke = () => motion.handler({ name: 'look_left_and_center' }, { callId: 'archive-once' }).then(JSON.parse);
+  const [first, duplicate] = await Promise.all([invoke(), invoke()]);
+  assert.deepEqual(first, duplicate);
+  assert.equal(first.accepted, true); assert.equal(first.state, 'accepted'); assert.equal(first.simulated, true);
+  assert.ok(first.taskId); assert.equal('completed' in first, false); assert.equal('evidence' in first, false);
+  const ownEvents = () => robotEvents.filter(event => event.type === 'absolute-solver.robot-event' && event.meta.taskId === first.taskId);
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline && !ownEvents().some(event => event.meta.transition === 'completed')) await delay(20);
+  assert.deepEqual(ownEvents().map(event => event.meta.transition), ['started', 'completed']);
+  assert.equal(ownEvents().every(event => event.meta.channel === 'robot.semantic'), true);
+  assert.equal(robotEvents.some(event => event.type === 'absolute-solver.device-result'), false);
+  console.log(JSON.stringify({ step: 'installed-sim-robot-intent-and-events', taskId: first.taskId, events: ownEvents().map(event => event.meta.transition), ...evidence }));
+} finally { await simulatedWorld.stop(); }
+
+let kissRequests = 0;
+const disabledKiss = createKissAdapter({ fetch: async () => { kissRequests++; throw new Error('unexpected request'); } });
+try {
+  await disabledKiss.start();
+  const result = await disabledKiss.dispatch('play_motion', { name: 'look_left_and_center' }, { callId: 'archive-kiss' });
+  assert.equal(result.accepted, false); assert.equal(result.reason, 'kiss_physical_disabled');
+  assert.equal(kissRequests, 0);
+  console.log(JSON.stringify({ step: 'installed-kiss-disabled-without-dispatch', ...evidence }));
+} finally { await disabledKiss.close(); }
 
 // A previously unknown device kind uses unchanged strict wire-v1.
 const deliveries = [];
@@ -69,48 +106,26 @@ if (process.argv.includes('--microduck')) {
   }] };
   const world = definition.create({ cfg });
   const events = [];
-  const call = async (name, args) => JSON.parse(await world.tools().find(tool => tool.name === name).handler(args));
+  const call = async (name, args, context) => JSON.parse(await world.tools().find(tool => tool.name === name).handler(args, context));
   try {
     definition.preflight({ cfg });
-    await world.start({ pushEvent: async event => { events.push(event); return { cursor: events.length }; } });
-    const descriptor = await call('solver_device_query', { deviceId: 'archive-duck' });
-    assert.equal(descriptor.deviceType, 'microduck');
-    assert.equal(descriptor.evidence.eventPump, false);
-    assert.equal(descriptor.capabilities.find(cap => cap.id === 'motion.head.look_left_and_center').available, true);
-    assert.equal(descriptor.capabilities.find(cap => cap.id === 'motion.head.look_left_and_center').skillContract.skill, 'look_left_and_center');
-    assert.equal(typeof descriptor.evidence.adapterSessionId, 'string');
-    const request = { deviceId: 'archive-duck', capability: 'motion.head.look_left_and_center', requestId: 'archive-cancel', mode: 'shadow', args: {} };
-    const [first, duplicate] = await Promise.all([call('solver_device_invoke', request), call('solver_device_invoke', request)]);
-    assert.ok(first.taskId); assert.equal(first.taskId, duplicate.taskId);
-    assert.equal(first.confirmed, false);
-    assert.equal(first.reason, first.evidence.original.reason);
-    await call('solver_device_cancel', request);
-    let terminal;
-    for (let n = 0; n < 60; n++) {
-      terminal = await call('solver_device_status', request);
-      if (terminal.terminal) break;
-      await delay(50);
+    const { createMicroduckAdapter } = await import('cortico-world-microduck/adapter');
+    const adapter = createMicroduckAdapter(cfg.adapterModules[0].options);
+    if (typeof adapter.dispatch !== 'function' || typeof adapter.subscribe !== 'function') {
+      await assert.rejects(world.start({ pushEvent: async () => ({ cursor: 1 }) }));
+      console.log(JSON.stringify({ step: 'installed-legacy-microduck-contract-rejected', migrationRequired: true, ...evidence }));
+    } else {
+      await world.start({ pushEvent: async event => { events.push(event); return { cursor: events.length }; } });
+      const descriptor = world.adapterRegistry.descriptor();
+      assert.equal(descriptor.deviceType, 'microduck');
+      assert.equal(descriptor.simulated, true);
+      assert.ok(descriptor.actions.some(action => action.name === 'play_motion'));
+      const context = { callId: 'archive-intent' }, args = { name: 'look_left_and_center' };
+      const [first, duplicate] = await Promise.all([call('robot_play_motion', args, context), call('robot_play_motion', args, context)]);
+      assert.equal(first.accepted, true); assert.ok(first.taskId); assert.equal(first.taskId, duplicate.taskId);
+      assert.equal('completed' in first, false);
+      assert.equal(events.some(event => event.type === 'absolute-solver.device-result'), false);
+      console.log(JSON.stringify({ step: 'installed-solver-microduck-intent-correlation', taskId: first.taskId, ...evidence }));
     }
-    assert.equal(terminal.state, 'cancelled'); assert.equal(terminal.confirmed, true);
-    assert.equal(terminal.taskId, first.taskId); assert.equal(terminal.correlationId, first.correlationId);
-    assert.equal(terminal.evidence.original.task_id, first.taskId);
-    assert.equal(terminal.physical, false); assert.equal(terminal.simulated, true);
-    const observation = await call('solver_device_observe', {
-      deviceId: 'archive-duck', capability: 'observe', requestId: 'archive-post-task-observation',
-    });
-    assert.equal(observation.observation.version, 1);
-    assert.equal(observation.observation.state, 'confirmed');
-    assert.equal(observation.observation.simulated, true);
-    const goal = await call('solver_device_evaluate', {
-      deviceId: 'archive-duck', requestId: request.requestId, observationId: observation.observation.observationId,
-      goal: { goalId: 'shadow-feedback-present', conditions: [{ path: 'facts.feedback.yaw_deg', op: 'exists' }] },
-    });
-    assert.equal(goal.goalOutcome.status, 'achieved');
-    assert.equal(goal.ok, terminal.ok);
-    assert.equal((await call('solver_device_invoke', { ...request, mode: 'physical' })).reason, 'request_id_conflict');
-    assert.equal((await call('solver_device_invoke', { ...request, requestId: 'unknown-cap', capability: 'fly' })).reason, 'capability_not_supported');
-    await call('solver_device_status', request);
-    assert.equal(events.filter(event => event.type === 'absolute-solver.device-result' && event.meta.requestId === request.requestId).length, 1);
-    console.log(JSON.stringify({ step: 'installed-solver-microduck-query-task-cancel-observe-evaluate-correlation', taskId: terminal.taskId, requestId: terminal.requestId, state: terminal.state, goalOutcome: goal.goalOutcome.status, ...evidence }));
   } finally { await world.stop(); }
 }

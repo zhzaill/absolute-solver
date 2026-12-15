@@ -8,7 +8,7 @@
 
 | 包 | 当前 registry 状态 | 角色 |
 |---|---|---|
-| `absolute-solver-core` | 已发布 `0.1.0`（latest `0.1.0`） | 基座引擎：协议、会话、审批、回执 |
+| `absolute-solver-core` | 已发布 `0.1.0`（latest `0.1.0`） | 基座引擎：协议、会话、有界语义事件队列、回执 |
 | `cortico-world-absolute-solver` | 已发布 `0.4.1`（latest `0.4.1`）；`0.3.1` 已弃用 | 产品 World：hub、WebSocket、profile、目录与投影 |
 | `cortico-world-cardputer` | `private`，不发布 | 兼容壳，依赖 World `^0.4.1` |
 | `cortico-world-xuegeros` | 已有 `0.3.7` | 保留，不动 |

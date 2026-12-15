@@ -6,7 +6,7 @@ import { DeviceHub } from '../src/hub.js';
 test('one-command conformance traverses the whole contract and labels every record as simulated', async () => {
   const records = [];
   const result = await runConformance({ log: (record) => records.push(record) });
-  const steps = ['hello', 'message', 'delta', 'confirm', 'receipt'];
+  const steps = ['hello', 'message', 'delta', 'receipt'];
   assert.equal(result.ok, true);
   assert.deepEqual(result.checks.map((check) => check.name), steps);
   assert.deepEqual(records.map((record) => record.step), steps);

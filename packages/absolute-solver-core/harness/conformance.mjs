@@ -63,7 +63,7 @@ export async function runConformance({ log = () => {} } = {}) {
     await device.receive({
       type: 'hello', v: PROTOCOL_VERSION, deviceId: 'simulated-device',
       deviceKind: 'simulated', fw: 'conformance-1', simulated: true,
-      maxFrameBytes: 1024, caps: ['text', 'confirm', 'display'],
+      maxFrameBytes: 1024, caps: ['text', 'display'],
     });
     assert.equal(device.session.state, 'ready');
     assert.equal(device.session.snapshot().simulated, true);
@@ -93,24 +93,7 @@ export async function runConformance({ log = () => {} } = {}) {
     assert.ok(encoded.every((frame) => Buffer.byteLength(frame) <= 256));
     record('delta', { frames: deltas.length, reconstructed: true });
 
-    const action = {
-      tool: 'write.demo', args: { value: 'confirmed' }, target: 'simulated-memory',
-      risk: 'write', summary: '更新假设备内存中的演示值',
-    };
-    const waiting = hub.requestConfirm({ action });
-    const prompt = device.last('confirm');
-    assert.ok(prompt, 'approval prompt was sent');
-    assert.deepEqual(prompt.options.map((option) => option.key), ['1', '2']);
-    await device.receive({ type: 'confirm', id: 'confirm1', requestId: prompt.requestId, choice: 1 });
-    const approval = await waiting;
-    assert.equal(approval.decision, 'allow_once');
-    assert.equal(hub.consumeApproval(approval).ok, true);
-    const replay = hub.consumeApproval(approval);
-    assert.equal(replay.ok, false);
-    assert.equal(replay.error, 'nonce_replayed');
-    record('confirm', { digest: approval.digest, consumed: true, replayRejected: true });
-
-    const result = hub.notify({ id: 'receipt1', title: '演示', text: '审批已消费；此条通知由假设备确认显示。' });
+    const result = hub.notify({ id: 'receipt1', title: '演示', text: '此条通知由假设备确认显示。' });
     const notice = device.last('notice');
     assert.equal(notice.id, 'receipt1');
     await device.receive({ type: 'notice_ack', id: notice.id, displayedAt: Date.now() });

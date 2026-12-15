@@ -1,7 +1,7 @@
 {
   "name": "absolute-solver-core",
   "version": "0.1.1",
-  "description": "Portable device contracts, sessions, approvals and receipts for Absolute Solver consumers.",
+  "description": "Portable device contracts, sessions and receipts for Absolute Solver consumers.",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -18,8 +18,6 @@
     ".": "./src/index.js",
     "./protocol": "./src/protocol.js",
     "./session": "./src/session.js",
-    "./approvals": "./src/approvals.js",
-    "./action": "./src/action.js",
     "./audio": "./src/audio.js",
     "./hub": "./src/hub.js",
     "./devices": "./src/devices.js",

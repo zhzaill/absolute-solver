@@ -48,7 +48,7 @@ test('legacy Cardputer World is a shared-runtime shell retaining its Coo contrac
   assert.equal((await waitFor(frame => frame.t === 'delta')).text, 'legacy reply');
   world.onRunPhase({ state: 'thinking', round: 1, running: [] });
   assert.equal((await waitFor(frame => frame.t === 'phase')).state, 'thinking');
-  assert.deepEqual(world.tools().map(tool => tool.name).sort(), ['cp_confirm', 'cp_devices', 'cp_notify', 'cp_speak']);
+  assert.deepEqual(world.tools().map(tool => tool.name).sort(), ['cp_devices', 'cp_notify', 'cp_speak']);
   assert.equal(world.webUi().config[0].owner, 'world:cardputer');
   assert.ok(world.envPromptVars()['cardputer.devices']);
 });

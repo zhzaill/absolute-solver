@@ -15,10 +15,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   heartbeatMaxMissed: DEFAULT_HEARTBEAT_MAX_MISSED,
   idempotencyTtlMs: DEFAULT_IDEMPOTENCY_TTL_MS,
   maxClients: 8,
-  confirmTimeoutMs: 60_000,
   noticeAckTimeoutMs: 5_000,
   playbackAckTimeoutMs: 15_000,
-  actionResultTimeoutMs: 10_000,
   audioMaxSeconds: 120,
   audioIdleTimeoutMs: 5_000,
 });

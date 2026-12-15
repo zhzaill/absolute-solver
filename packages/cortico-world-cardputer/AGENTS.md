@@ -1,6 +1,6 @@
 # Cardputer 兼容 World 交接
 
-覆盖本目录 `src/*.js` 的兼容 World、配置和协议/服务适配器兼容导出。Node.js 22+，依赖 `absolute-solver-core` 与 `cortico-world-absolute-solver` 的公开包接口。设备传输与 Coo 接线只在 Absolute Solver World 实现，通用协议/会话/审批/回执只在 core 实现。
+覆盖本目录 `src/*.js` 的兼容 World、配置和协议/服务适配器兼容导出。Node.js 22+，依赖 `absolute-solver-core` 与 `cortico-world-absolute-solver` 的公开包接口。设备传输与 Coo 接线只在 Absolute Solver World 实现，通用协议/会话/描述符/队列/回执只在 core 实现；通用动作审批链已删除。
 
 ## 入口与影响
 
@@ -10,7 +10,7 @@
 
 ## 调用与验证
 
-仓库根目录执行 `npm install --ignore-scripts`，通过 workspaces 统一链接 core 和产品 World；ws 由产品 World 依赖。根目录 `npm test` 包含兼容测试；局部可执行 `node --test packages/cortico-world-cardputer/test/*.test.mjs`。基础契约验收也可在 core 目录执行 `npm test` / `npm run demo` / `npm run doctor`。兼容默认值应验证 welcome.server=cortico-world-cardputer，省略 deviceKind 时 cardputer，省略 caps 时 text/confirm/display。真实硬件检查仍按 docs/ARCHITECTURE.md 的 Cardputer 10/10 清单进行，模拟结果不能替代真机。
+仓库根目录执行 `npm install --ignore-scripts`，通过 workspaces 统一链接 core 和产品 World；ws 由产品 World 依赖。根目录 `npm test` 包含兼容测试；局部可执行 `node --test packages/cortico-world-cardputer/test/*.test.mjs`。基础契约验收也可在 core 目录执行 `npm test` / `npm run demo` / `npm run doctor`。兼容默认值应验证 welcome.server=cortico-world-cardputer，省略 deviceKind 时 cardputer，省略 caps 时 text/display；`cp_confirm` 与动作审批已删除，不得复活。真实硬件检查仍按 docs/ARCHITECTURE.md 的 Cardputer 10/10 清单进行，模拟结果不能替代真机。
 
 ## 限制
 

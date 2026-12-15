@@ -1,68 +1,51 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DeviceRequestBroker } from '../src/devices.js';
+import { setTimeout as delay } from 'node:timers/promises';
 import { createSimAdapter } from './fixtures/sim-adapter.mjs';
-import { createSlowAdapter } from './fixtures/slow-adapter.mjs';
 
-test('sim adapter fixture loads and describes deterministic simulated actions', async () => {
-  const adapter = createSimAdapter();
-  const broker = new DeviceRequestBroker({ resolveAdapter: () => adapter });
+test('portable sim fixture returns accepted and reports transitions only through its subscription', async () => {
+  const adapter = createSimAdapter({ taskDurationMs: 5 });
+  const events = [];
+  const unsubscribe = adapter.subscribe(event => events.push(event));
   try {
-    const descriptor = await broker.describe('sim-device');
-    assert.equal(descriptor.simulated, true);
-    assert.deepEqual(descriptor.capabilities.map(item => item.id), ['play_motion', 'move_head', 'status']);
-    const result = await broker.invoke({ deviceId: 'sim-device', capability: 'play_motion', requestId: 'sim-call', mode: 'shadow', args: { name: 'look_left_and_center' } });
-    assert.equal(result.state, 'completed');
-    assert.equal(result.simulated, true);
-    assert.equal(result.physical, false);
+    const result = await adapter.dispatch('play_motion', { name: 'look_left_and_center' }, { callId: 'sim-call' });
+    assert.equal(result.accepted, true);
+    assert.ok(result.taskId);
+    assert.equal(events.length, 0, 'acceptance is not a result');
+    await delay(30);
+    assert.deepEqual(events.map(event => event.transition), ['started', 'completed']);
+    assert.equal(events[0].callId, 'sim-call');
+    assert.equal(events.every(event => event.simulated === true), true);
+    unsubscribe();
+    assert.equal((await adapter.dispatch('play_motion', { name: 'unsupported' }, {})).accepted, false);
   } finally {
-    broker.close();
-    await adapter.stop();
+    await adapter.close();
   }
 });
 
-test('slow adapter fixture returns an original task that can be cancelled', async () => {
-  const adapter = createSlowAdapter();
-  const broker = new DeviceRequestBroker({ resolveAdapter: () => adapter });
-  try {
-    const request = { deviceId: 'slow-sim-device', capability: 'play_motion', requestId: 'slow-call', mode: 'shadow', args: { name: 'look_left_and_center' } };
-    const started = await broker.invoke(request);
-    assert.equal(started.state, 'running');
-    assert.ok(started.taskId);
-    const cancelled = await broker.cancel({ deviceId: request.deviceId, requestId: request.requestId });
-    assert.equal(cancelled.state, 'cancelled');
-    assert.equal(cancelled.taskId, started.taskId);
-  } finally {
-    broker.close();
-    await adapter.stop();
-  }
+test('sim fixture rejection and transport failure stay explicit', async () => {
+  const rejecting = createSimAdapter({ failure: 'reject' });
+  assert.deepEqual(await rejecting.dispatch('play_motion', { name: 'look_left_and_center' }, {}), { accepted: false, reason: 'sim_rejected' });
+  await rejecting.close();
+  const broken = createSimAdapter({ failure: 'invoke' });
+  await assert.rejects(broken.dispatch('play_motion', { name: 'look_left_and_center' }, {}), /adapter_disconnected/);
+  await broken.close();
 });
 
-test('sim adapter failure injection preserves unknown instead of inventing success', async () => {
-  const adapter = createSimAdapter({ failure: 'invoke' });
-  const broker = new DeviceRequestBroker({ resolveAdapter: () => adapter });
+test('stop is an accepted intent and its fact arrives only through the event stream', async () => {
+  const adapter = createSimAdapter({ taskDurationMs: 5000 });
+  const events = [];
+  adapter.subscribe(event => events.push(event));
   try {
-    const result = await broker.invoke({ deviceId: 'sim-device', capability: 'play_motion', requestId: 'failed-call', mode: 'shadow', args: {} });
-    assert.equal(result.state, 'unknown');
-    assert.equal(result.reason, 'adapter_disconnected');
+    const started = await adapter.dispatch('play_motion', { name: 'look_left_and_center' }, { callId: 'stop-call' });
+    assert.equal(started.accepted, true);
+    assert.equal(events.some(event => event.transition === 'stopped'), false);
+    const stopped = await adapter.dispatch('stop', { taskId: started.taskId }, {});
+    assert.equal(stopped.accepted, true);
+    assert.equal(stopped.taskId, started.taskId);
+    assert.equal(events.at(-1).transition, 'stopped');
+    assert.equal(events.at(-1).taskId, started.taskId);
   } finally {
-    broker.close();
-    await adapter.stop();
-  }
-});
-
-test('sim adapter can report that cancellation is not confirmed', async () => {
-  const adapter = createSimAdapter({ taskDurationMs: 5000, cancelUnconfirmed: true });
-  const broker = new DeviceRequestBroker({ resolveAdapter: () => adapter });
-  try {
-    const request = { deviceId: 'sim-device', capability: 'play_motion', requestId: 'cancel-call', mode: 'shadow', args: {} };
-    const started = await broker.invoke(request);
-    const cancelled = await broker.cancel({ deviceId: request.deviceId, requestId: request.requestId });
-    assert.equal(started.state, 'running');
-    assert.equal(cancelled.state, 'cancel_pending');
-    assert.equal(cancelled.confirmed, false);
-  } finally {
-    broker.close();
-    await adapter.stop();
+    await adapter.close();
   }
 });

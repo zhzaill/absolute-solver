@@ -8,9 +8,9 @@
   disabled. The optional Microduck archive is an explicit fixture, not a runtime
   sibling-path dependency of Solver.
 - Checks: archive module paths, Cardputer cp_* / namespace / profile, unfamiliar
-  wire-v1 type and text-only defaults, host dynamic adapter loading, query,
-  request coalescing, cancellation, original task correlation, versioned observation,
-  independent goal evaluation, physical-mode refusal and exactly one terminal Coo event.
+  wire-v1 type and text-only defaults, host dynamic adapter loading, intent
+  `dispatch` returning accepted + native taskId, callId coalescing, asynchronous
+  `started/completed` semantic events, and the absence of query/cancel/confirm tools.
 - Only loopback WebSockets and the local synthetic shadow plant run. No live
   Coo configuration, KISS 8090, SSH, TTS or hardware is used. Every evidence line
   carries simulated:true, physical:false and physicalAcceptance:not_run.

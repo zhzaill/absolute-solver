@@ -2,7 +2,7 @@
 
 Absolute Solver World 内部复用的便携引擎。只依赖 Node.js 22+ 的内置模块；不需要 Cortico、world、具体硬件、WebSocket 服务、ASR 或 TTS。Coo 安装和启用的是 `cortico-world-absolute-solver`；World 注入传输和消息入口，其他 World 也可依赖同一 core 版本。
 
-当前抽取范围：v1 帧契约、会话状态机、UTF-8 帧预算、心跳、消息 ack 缓存、动作摘要审批与一次性消费、通知/动作/播放回执、PCM 工具，以及主机设备适配契约和请求关联。目录发现、持久化游标补投、完整活动受众策略仍需后续接入；首版只允许一条设备连接拥有活动对话。
+当前抽取范围：v1 帧契约、会话状态机、UTF-8 帧预算、心跳、消息 ack 缓存、通知/播放/动作回执、PCM 工具，以及主机设备描述符校验和有界语义事件队列。通用动作审批链已删除；目录发现、持久化游标补投、完整活动受众策略仍需后续接入；首版只允许一条设备连接拥有活动对话。
 
 ## 独立运行
 
@@ -14,12 +14,12 @@ npm run demo
 npm run doctor
 ```
 
-demo 使用自报 `simulated: true` 的内存设备，演示 `hello → message → delta → confirm → receipt`。doctor/conformance 的模拟成功只证明契约闭环，不能作为真机 L2 或 Cardputer 10/10 验收。
+demo 使用自报 `simulated: true` 的内存设备，演示 `hello → message → delta → notice receipt`。doctor/conformance 的模拟成功只证明契约闭环，不能作为真机 L2 或 Cardputer 10/10 验收。
 
 可以用 `npm pack` 打包后安装到独立 Node 项目。入口与子路径均为 ESM：
 
 ```js
-import { DeviceHub, normalizeAction } from 'absolute-solver-core';
+import { DeviceHub, BoundedSemanticEventQueue, normalizeDeviceDescriptor } from 'absolute-solver-core';
 import { runConformance } from 'absolute-solver-core/harness';
 
 const hub = new DeviceHub({
@@ -33,14 +33,20 @@ const hub = new DeviceHub({
 // 结束时调用 hub.close()，清理会话、计时器和待决回执。
 ```
 
-执行动作由消费者自己实现，必须先消费返回的许可：
+机器人事件由消费者自己的适配器产生，core 只提供有界队列原语：
 
 ```js
-const approval = await hub.requestConfirm({ action });
-const permit = hub.consumeApproval(approval);
-if (!permit.ok) throw new Error(permit.error);
-await applyAction(approval.action); // 只有这里才产生调用方的副作用。
+const queue = new BoundedSemanticEventQueue({
+  capacity: 64,        // 1–256
+  intervalMs: 100,     // 100–1000 ms
+  deliver: async event => pushToBrain(event),
+  onDrop: stats => record('robot.event_dropped', stats),
+});
+queue.offer(event);    // 同步；绝不等待大脑
+queue.close();         // 丢弃未交付项，不补投
 ```
+
+core 不掌握机器人任务、执行器、状态查询或取消。
 
 独立 demo 的 L2 是内存假设备发出的 `notice_ack`，不验证真实显示、音频播放或设备动作。它不启动网络监听。
 
@@ -54,7 +60,6 @@ await applyAction(approval.action); // 只有这里才产生调用方的副作�
 | `pushUserMessage` | 异步 `{text,mode,deviceId,deviceKind,msgId,via}` → `{cursor?}`；缺省时消息失败，不伪造接受 |
 | `serverName` | welcome 的服务名，默认 `absolute-solver-core` |
 | `helloDefaults` | 缺省 `deviceKind: 'generic'`、`caps: ['text']`；方言可显式覆盖 |
-| `approvals` | `ApprovalStore`，默认只在内存保存；显式文件路径才会读写磁盘 |
 | `asr` / `tts` | 默认禁用；消费者提供 `{enabled, transcribe(pcm)}` / `{enabled, synthesize(text)}` |
 | `log` / `fact` | 可选日志与事实回调；异常不会关闭 hub |
 
@@ -62,40 +67,36 @@ await applyAction(approval.action); // 只有这里才产生调用方的副作�
 
 设备首帧为 `hello {v:1,deviceId,fw,caps?,deviceKind?,token?,maxFrameBytes?,simulated?}`。`simulated` 若出现必须为布尔值；模拟器必须主动声明 `true`。未声明或 `false` 不能证明物理设备存在。后续帧、close code、分帧工具见 `absolute-solver-core/protocol`。
 
-`hub.streamDelta/streamPhase/streamRoundEnd/streamAbort` 面向当前 origin。第一条设备消息锁定活动连接；其他连接的消息明确返回 `conversation_busy`。同一连接仍可发送后续消息。仅 `streamPhase({state:'idle'})` 释放对话；模型工具轮的 `streamRoundEnd()` 不释放。调用方必须接入真实运行阶段，不能以消息投递完成代替运行结束。活动连接断开后，新连接不继承旧轮输出，仍等待运行 idle。审批通过 `requestConfirm({action,timeoutMs?,allowRemember?})` 请求，通过 `consumeApproval(result)` 在执行副作用前消费。动作变更、未签发 nonce、修改有效期、过期及重复消费都会失败；只有明确只读的动作可记住许可。
+`hub.streamDelta/streamPhase/streamRoundEnd/streamAbort` 面向当前 origin。第一条设备消息锁定活动连接；其他连接的消息明确返回 `conversation_busy`。同一连接仍可发送后续消息。仅 `streamPhase({state:'idle'})` 释放对话；模型工具轮的 `streamRoundEnd()` 不释放。调用方必须接入真实运行阶段，不能以消息投递完成代替运行结束。活动连接断开后，新连接不继承旧轮输出，仍等待运行 idle。
 
-通知使用 `await hub.notify({text,...})` 等待 `notice_ack`，返回 `sent/acked/timedOut/devices`。`awaitActionResult(correlationId,timeoutMs?)` 绑定请求时的 origin 会话，接收 `action_result`；缓存按设备与关联 ID 隔离。`speak(text)` 等待 `playback_ack`。发送成功与设备回执始终分别记录。
+通知使用 `await hub.notify({text,...})` 等待 `notice_ack`，返回 `sent/acked/timedOut/devices`。`speak(text)` 等待 `playback_ack`。发送成功与设备回执始终分别记录。机器人动作结果只由 World 转发原生语义事件；core 不提供动作结果等待、缓存或设备执行回读入口。
 
-调用方必须为不同操作使用独立的 notice ID / correlation ID；同一会话对同一 action correlation ID 的等待合并，其他会话不会覆盖该等待。ack、许可及回执缓存随进程重启失效。
+调用方必须为不同通知使用独立的 notice ID。ack 与通知回执状态随进程重启失效。
 
 World 负责启动传输、注入大脑、设备 UI/固件方言、可选的服务客户端与存储路径。Cardputer 是 Absolute Solver World 的 profile，legacy 包复用其运行层和本包机制，core 不会导入 World 或兼容壳。
 
 ## 主机设备适配契约
 
-`absolute-solver-core/devices` 导出 `normalizeDeviceDescriptor`、`DeviceRequestBroker` 和 `deviceRequestAction`。World 持有适配器注册表，并向 broker 注入 `resolveAdapter(deviceId)`；core 不加载硬件模块，不启动轮询。适配器仅使用以下公开接口：
+`absolute-solver-core/devices` 导出 `normalizeDeviceDescriptor` 和 `BoundedSemanticEventQueue`。World 持有适配器装配、生命周期和事件订阅；core 不加载硬件模块，不启动轮询，也不保存任务表。
 
-- `describe()` 返回 `{deviceId,deviceType,adapterVersion,simulated,capabilities,freshness,evidence}`。每项能力为 `{id,supported,available,reason,modes}`；`modes` 仅允许 `read/shadow/physical`。支持能力、后端可用、审批、物理租约与执行确认是独立字段。
-- `invoke({deviceId,capability,requestId,correlationId,mode,args})` 返回包含同一 `deviceId/requestId/correlationId` 的回执。回执显式给出 `{taskId?,state,terminal,confirmed,physical,simulated,evidence,reason?}`；后端原始任务号和原始证据保留在 `evidence`。缺失确认不得报终态完成。
-- 可选 `status({...request,taskId})` / `cancel({...request,taskId})` 查询和取消同一后端任务；取消受理不等于停止确认。物理租约、现场前置和 readback 仍由执行适配器检查并保留在结果中。
-
-Broker 另附版本化的 `goalOutcome: {version:1,status:'unknown',reason:'goal_not_evaluated',evidence:[]}`。它刻意不从 `ok`、`state:'settled'` 或 `terminal:true` 推断用户目标完成；现阶段只表示执行任务回执已归一化，目标评估仍由更高层基于独立观察完成。旧字段保持原样，wire-v1 不变。
+- `describe()` 返回 `{deviceId,deviceType,simulated,actions}`。每项动作为 `{name,parameters?}`，`parameters.name` 是命名动作数组；`executor/readOnly/yaw/pitch/durationMs/joint/rad` 等字段会被拒绝。
+- `dispatch(action,args,{callId,turnId})` 只返回原生受理事实，通常是 `{accepted:true,taskId}` 或 `{accepted:false,reason}`。适配器不通过 dispatch 返回完成、证据或任务进度。
+- `subscribe(emit)` 注册同步事件出口，`emit` 只发 `started/completed/interrupted/failed/abnormal/preempted/stopped` 等语义跃迁；返回 unsubscribe。
+- `close()` 只断开适配器并释放本地资源，不停止或取消原生任务。
 
 ```js
-const broker = new DeviceRequestBroker({
-  resolveAdapter: (id) => adapters.get(id),
-  consumeApproval: (grant) => hub.consumeApproval(grant),
-  fact: (type, result) => record(type, result),
+const queue = new BoundedSemanticEventQueue({
+  capacity: 64,
+  intervalMs: 100,
+  deliver: event => publish(event),
+  onDrop: stats => record('robot.event_dropped', { reason: stats.reason, dropped: stats.dropped }),
 });
-const request = { deviceId: 'device-1', capability: 'task', requestId: 'r1', mode: 'shadow', args: {} };
-const accepted = await broker.invoke(request);
-const status = await broker.status({ deviceId: 'device-1', requestId: 'r1' });
-// 物理请求需先用 deviceRequestAction(request) 请求 hub 审批，将原始返回值作为 approval。
-broker.close();
+adapter.subscribe(payload => queue.offer(payload));
+await adapter.dispatch('play_motion', { name: 'look_left_and_center' }, { callId: 'r1' });
+// started/completed 由 queue 后续投递；dispatch 不等待它们。
 ```
 
-请求缓存按 `deviceId/requestId` 隔离，绑定最初适配器对象、参数、模式和原始后端任务。同请求合并且不重执行；复用 ID 改参数返回冲突。无回执、断线、超时和适配器替换保持 `unknown` 与原原因，重复 invoke 不自动重试执行；后续 status 可继续读取已知任务。缓存仅在本进程内保留，不声称具有跨重启幂等性。`close()` 结束等待，不能作为实体停止证据。
-
-所有扩展字段均属于主机契约与事实记录；wire-v1 的 hello、能力枚举和 playback_ack 严格字段保持不变。模拟标记必须显式：shadow 请求的动作回执始终为 `simulated:true`，即使 describe 的遥测后端为真实来源；真实遥测身份和新鲜度继续保留在 describe 和回执 evidence 中。其他模式的回执模拟标记必须与设备描述一致。`simulated:false` 本身不是真机执行证据。
+队列满时丢弃最旧项并递增 `dropped`；`offer()` 同步返回；同一时刻只有一个 `deliver` 在途；`close()` 丢弃未交付项且不补投。缓存只在进程内。simulated 必须由适配器显式声明并保留，不能把模拟完成当作真机证据；simulated:false 本身也不证明物理执行。
 
 ## 反馈轨迹验证（本地候选）
 

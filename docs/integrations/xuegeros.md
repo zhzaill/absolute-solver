@@ -117,7 +117,7 @@ Motion therefore requires all of:
 1. A ROS-side command multiplexer with explicit priorities.
 2. A watchdog that publishes zero within 200 ms of command loss.
 3. A short-lived motion lease from the Tool Gateway.
-4. Explicit human confirmation outside the model.
+4. A native safety interlock and explicit operator sign-off outside the model.
 5. A physical emergency stop and lifted-wheel test before integration.
 6. Blocking when `/odom`, `/scan`, or the micro-ROS client is stale.
 7. Cancellation and stop receipts that cannot be confused with success.

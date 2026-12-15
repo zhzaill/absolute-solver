@@ -1,5 +1,11 @@
 # 核心批注（Cardputer 通信中控）
 
+> **已被取代（2026-12-06）**：本文只保留为历史实现批注，不是执行手册。当前机器人架构以
+> [`docs/ARCHITECTURE.md`](../../docs/ARCHITECTURE.md) 与
+> [`docs/DEVICE-ADAPTERS.md`](../../docs/DEVICE-ADAPTERS.md) 为准；通用动作审批、
+> `confirm` 帧、`ApprovalStore`、`consumeApproval`、`cp_confirm` 和审批文件均已删除。
+> 下文涉及审批、 digest、nonce 的段落只用于理解历史，不得据此恢复实现。
+
 > **基座抽取更新（2026-11-27）**：本文以下旧章节保留为原实现的设计批注。通用机制的源码现位于 [`absolute-solver-core/src`](../absolute-solver-core/src/)，本包 `hub.js` 是消费者配置适配，`session.js` / `approvals.js` / `action.js` / `audio.js` 是兼容导出；`protocol.js` 只额外保留 Cardputer 默认值与 senderKey。基座接口与独立演示见 [`absolute-solver-core/README.md`](../absolute-solver-core/README.md)，三层架构见 [`ARCHITECTURE.md`](../../docs/ARCHITECTURE.md)。本文的缺省 caps 指 Cardputer 方言，基座缺省只声明 text。审批消费现要求服务端签发的 nonce 与原有效期完全一致；不能用记住的 digest 自造 nonce。
 
 这份文件是 `src/` 的逐层批注，不是使用说明。目标是：你问“为什么这样、边界在哪、坏了会怎样、我当时为什么没选另一个方案”，都能在这里找到答案；每个答案都指向具体文件/函数。

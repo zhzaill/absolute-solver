@@ -1,11 +1,8 @@
-import test from 'node:test';
+﻿import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DeviceHub } from '../src/hub.js';
 import { CLOSE } from '../src/protocol.js';
 import { connect, lastFrame, receive, SimulatedSocket } from './support/socket.mjs';
-
-const readAction = { tool: 'read.status', args: {}, target: 'simulator', risk: 'read', summary: 'Read simulated status' };
-const writeAction = { tool: 'set.led', args: { enabled: true }, target: 'simulator', risk: 'write', summary: 'Set simulated LED' };
 
 function createHub(t, options = {}) {
   const hub = new DeviceHub(options);
@@ -21,14 +18,6 @@ test('public hub rejects frame budgets outside the portable protocol contract', 
     assert.equal(createHub(t, { settings: { maxFrameBytes } }).settings.maxFrameBytes, maxFrameBytes);
   }
 });
-
-async function confirm(hub, connection, action, choice = 1, id = 'confirm1') {
-  const result = hub.requestConfirm({ action });
-  const frame = lastFrame(connection.socket, 'confirm');
-  assert.ok(frame, 'approval request reaches its origin device');
-  await receive(connection, { type: 'confirm', id, requestId: frame.requestId, choice });
-  return result;
-}
 
 test('business before hello and incompatible versions close without delivering business', async (t) => {
   let delivered = 0;
@@ -57,6 +46,17 @@ test('portable hub has neutral defaults and fails closed without a brain message
   assert.equal(hub.state().tts.enabled, false);
   await receive(connection, { type: 'message', id: 'm1', text: 'deliver me' });
   assert.equal(lastFrame(connection.socket, 'ack').ok, false);
+});
+
+test('device action-result frames are rejected without producing an execution fact', async (t) => {
+  const facts = [];
+  const hub = createHub(t, { fact: (type) => facts.push(type) });
+  const connection = await connect(hub);
+  await receive(connection, { type: 'action_result', correlationId: 'old-action', ok: true });
+  assert.equal(lastFrame(connection.socket, 'error').code, 'bad_message');
+  assert.equal(facts.includes('action.result'), false);
+  assert.equal(hub.awaitActionResult, undefined);
+  assert.equal(hub.state().pendingActions, undefined);
 });
 
 test('each connection processes async messages in order and returns the original ack for duplicate ids', async (t) => {
@@ -136,20 +136,6 @@ test('one active conversation rejects another device until idle and pins output 
   assert.equal(delivered, 2);
 });
 
-test('unsolicited action result from a closed connection cannot settle the replacement connection', async (t) => {
-  const hub = createHub(t);
-  const first = await connect(hub, { deviceId: 'same' });
-  hub.setOrigin(first.session);
-  await receive(first, { type: 'action_result', correlationId: 'cached', ok: true, readback: { old: true } });
-  const second = await connect(hub, { deviceId: 'same' });
-  hub.setOrigin(second.session);
-  const pending = hub.awaitActionResult('cached');
-  hub.handleActionResult(first.session, { correlationId: 'cached', ok: true, readback: { spoofed: true } });
-  assert.equal(hub.pendingActions.size, 1);
-  await receive(second, { type: 'action_result', correlationId: 'cached', ok: true, readback: { current: true } });
-  assert.deepEqual((await pending).readback, { current: true });
-});
-
 test('delta stays with its origin and respects the recipient byte budget without losing text', async (t) => {
   const hub = createHub(t);
   const origin = await connect(hub, { deviceId: 'origin', maxFrameBytes: 256 });
@@ -162,78 +148,6 @@ test('delta stays with its origin and respects the recipient byte budget without
   assert.equal(deltas.map((frame) => frame.text).join(''), text);
   assert.ok(deltas.every((frame) => Buffer.byteLength(JSON.stringify(frame)) <= 256));
   assert.equal(observer.socket.sent.some((frame) => frame.t === 'delta'), false);
-});
-
-test('approval binds the action, server nonce and expiry and can be consumed only once', async (t) => {
-  const hub = createHub(t);
-  const connection = await connect(hub);
-  hub.setOrigin(connection.session);
-  const approved = await confirm(hub, connection, writeAction);
-  assert.equal(approved.decision, 'allow_once');
-  assert.equal(hub.consumeApproval({ ...approved, action: { ...writeAction, args: { enabled: false } } }).ok, false);
-  assert.equal(hub.consumeApproval({ ...approved, nonce: 'fabricated' }).ok, false);
-  assert.equal(hub.consumeApproval({ ...approved, expiresAt: new Date(Date.parse(approved.expiresAt) + 60_000).toISOString() }).ok, false);
-  assert.equal(hub.consumeApproval(approved).ok, true);
-  assert.equal(hub.consumeApproval(approved).error, 'nonce_replayed');
-});
-
-test('expired approvals cannot be revived with a caller-supplied later expiry', async (t) => {
-  const hub = createHub(t);
-  const connection = await connect(hub);
-  hub.setOrigin(connection.session);
-  const approved = await confirm(hub, connection, writeAction);
-  const expiredTime = Date.parse(approved.expiresAt) + 1;
-  t.mock.method(Date, 'now', () => expiredTime);
-  assert.equal(hub.consumeApproval(approved).ok, false);
-  assert.equal(hub.consumeApproval({ ...approved, expiresAt: new Date(expiredTime + 60_000).toISOString() }).ok, false);
-});
-
-test('unknown tools cannot obtain remembered approval by claiming read risk', async (t) => {
-  const hub = createHub(t);
-  const connection = await connect(hub);
-  hub.setOrigin(connection.session);
-  const pending = hub.requestConfirm({ action: { ...readAction, tool: 'shell' } });
-  const frame = lastFrame(connection.socket, 'confirm');
-  assert.deepEqual(frame.options.map((option) => option.key), ['1', '2']);
-  await receive(connection, { type: 'confirm', id: 'invalid', requestId: frame.requestId, choice: 4 });
-  assert.equal(lastFrame(connection.socket, 'ack').ok, false);
-  assert.equal(hub.pendingConfirms.size, 1);
-  await receive(connection, { type: 'confirm', id: 'deny', requestId: frame.requestId, choice: 2 });
-  const denied = await pending;
-  assert.equal(denied.decision, 'deny');
-  assert.equal(hub.consumeApproval(denied).ok, false);
-});
-
-test('remembered read approval still requires a fresh server-issued single-use nonce', async (t) => {
-  const hub = createHub(t);
-  const connection = await connect(hub);
-  hub.setOrigin(connection.session);
-  const first = await confirm(hub, connection, readAction, 3);
-  assert.equal(first.decision, 'allow_session');
-  assert.equal(hub.consumeApproval(first).ok, true);
-  const second = await hub.requestConfirm({ action: readAction });
-  assert.equal(second.remembered, true);
-  assert.notEqual(second.nonce, first.nonce);
-  assert.equal(hub.consumeApproval({ ...second, nonce: 'invented' }).ok, false);
-  assert.equal(hub.consumeApproval(second).ok, true);
-  assert.equal(hub.consumeApproval(second).ok, false);
-});
-
-test('approval from another device is ignored, and losing the origin denies the pending request', async (t) => {
-  const hub = createHub(t);
-  const origin = await connect(hub, { deviceId: 'origin' });
-  const other = await connect(hub, { deviceId: 'other' });
-  hub.setOrigin(origin.session);
-  const pending = hub.requestConfirm({ action: writeAction });
-  const frame = lastFrame(origin.socket, 'confirm');
-  await receive(other, { type: 'confirm', id: 'intruder', requestId: frame.requestId, choice: 1 });
-  assert.equal(lastFrame(other.socket, 'ack').ok, false);
-  assert.equal(hub.pendingConfirms.size, 1);
-  origin.session.close();
-  const denied = await pending;
-  assert.equal(denied.decision, 'deny');
-  assert.equal(denied.reason, 'device_offline');
-  assert.equal(hub.consumeApproval(denied).ok, false);
 });
 
 test('notice delivery requires a receipt from the selected device', async (t) => {
@@ -266,25 +180,6 @@ test('missing notice receipt never becomes acknowledged merely because a device 
   assert.equal(result.sent, 1);
   assert.equal(result.acked, 0);
   assert.equal(result.timedOut, 1);
-});
-
-test('action receipts are bound to both correlation id and reporting device', async (t) => {
-  const facts = [];
-  const hub = createHub(t, { fact: (type, data) => facts.push({ type, data }) });
-  const origin = await connect(hub, { deviceId: 'origin' });
-  const other = await connect(hub, { deviceId: 'other' });
-  hub.setOrigin(origin.session);
-  const pending = hub.awaitActionResult('action1');
-  await receive(other, { type: 'action_result', correlationId: 'action1', ok: true, readback: { spoofed: true } });
-  assert.equal(hub.pendingActions.size, 1);
-  await receive(origin, { type: 'action_result', correlationId: 'action1', ok: true, readback: { led: true } });
-  const result = await pending;
-  assert.equal(result.deviceId, 'origin');
-  assert.equal(result.simulated, true);
-  assert.deepEqual(result.readback, { led: true });
-  assert.equal(facts.findLast((fact) => fact.type === 'action.result').data.simulated, true);
-  await receive(other, { type: 'action_result', correlationId: 'action1', ok: false, readback: { spoofed: true } });
-  assert.deepEqual((await hub.awaitActionResult('action1')).readback, { led: true });
 });
 
 test('speech results and facts retain the target device simulation marker', async (t) => {

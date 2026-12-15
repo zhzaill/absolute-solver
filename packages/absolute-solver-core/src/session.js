@@ -11,7 +11,7 @@
  * 不变量：
  *   S1 只有 ready 状态才处理业务帧；hello 之前的所有非 hello 帧都以 4402 关闭。
  *   S2 每条连接有自己的处理链；hub 的全局状态不依赖帧到达的并发顺序。
- *   S3 任何关闭都会 unregister 并唤醒待决审批；不会留下“看不见的监听者”。
+ *   S3 任何关闭都会 unregister 并唤醒待决回执；不会留下“看不见的监听者”。
  *   S4 出站文本只经 buildTextFrames，绝不直接截断字符串。
  *   S5 录音窗口与放音互斥由 hub 的 speakerBusy + session.recording 共同保证。
  *
@@ -172,7 +172,7 @@ export class DeviceSession {
 
   sendNotice({ id, title = '', text = '', level = 'info' }) {
     // `display` 是屏幕能力：只有声明它的设备才收 notice。
-    // `text` 是所有设备都必有的基础能力，用于 delta/phase/confirm 正文。
+    // `text` 是所有设备都必有的基础能力，用于 delta/phase/notice 正文。
     if (!this.caps.has('display') || !id) return { id: id || null, frames: 0 };
     const titleText = String(title || '');
     // 标题不截断：太长就并进正文，由 buildTextFrames 拆帧。
@@ -184,20 +184,6 @@ export class DeviceSession {
       level,
     };
     return { id, frames: this.sendText(base, 'text', combined) };
-  }
-
-  sendConfirm({ requestId, action, digest, nonce, text, expiresAt, options }) {
-    if (!this.caps.has('confirm')) return 0;
-    const base = {
-      type: 'confirm',
-      requestId,
-      action,
-      digest,
-      nonce,
-      expiresAt,
-      options,
-    };
-    return this.sendText(base, 'text', String(text || ''));
   }
 
   sendTranscript(text) {
@@ -308,19 +294,6 @@ export class DeviceSession {
       return;
     }
 
-    if (message.type === 'confirm') {
-      const key = this.cacheKey(value.id);
-      const cached = this.hub.getCachedAck(key);
-      if (cached) {
-        this.send(cached);
-        return;
-      }
-      const result = this.hub.handleConfirm(this, value);
-      const ack = this.ack(value.id, result.ok, result.error);
-      this.hub.cacheAck(key, ack);
-      return;
-    }
-
     if (message.type === 'audio_start') {
       const result = this.hub.startAudio(this, value);
       if (value.id) this.ack(value.id, result.ok, result.error);
@@ -342,10 +315,6 @@ export class DeviceSession {
     }
     if (message.type === 'playback_ack') {
       this.hub.handlePlaybackAck(this, value);
-      return;
-    }
-    if (message.type === 'action_result') {
-      this.hub.handleActionResult(this, value);
       return;
     }
   }

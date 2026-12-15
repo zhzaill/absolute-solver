@@ -7,10 +7,13 @@
 
 让求解器做**集线器**：自己持有设备连接、原样转送消息与事件、把链路状态只读地摊开；界面长在 Coo 里，设备自己的投影嵌进来，不重画。
 
-## 现在是什么状态（2026-12-12 00:05 实核）
+## 现在是什么状态（2026-12-15 更新）
+
+> **2026-12-15 用户口径**：鸭子（MicroDuck）**暂时不能参与**；设备位最多使用出云（xuegeros）顶替。下表 12-12 的鸭子实核保留为历史证据。
 
 | 部件 | 状态 | 备注 |
 |---|---|---|
+| 设备口径（12-15） | **鸭子暂停** | 用户：鸭子暂时不能参与，最多使用出云（xuegeros）顶替 |
 | `robotAdapter: 'microduck'` | 可用 | 求解器自己建板端会话，读 `robot.state`、下 `robotctl`，不经过 MicroDuck 插件 |
 | 真机读数 | 已验证 | 鸭子在线时 `policy=held limp=true fallen=false`，帧龄 12–39 ms；`observe` 29 ms、`stop` 57 ms accepted |
 | Coo 面板 `monitor` | 已挂上 | 复古终端 + 四态标记 + 角落徽章；数据面 `/api/webui/providers/world%3Aabsolute-solver/panels/monitor/snapshot` 可读 |

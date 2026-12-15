@@ -1,4 +1,9 @@
-# LLM 控制机器的 World 框架（候选）
+# LLM 控制机器的 World 框架（已被取代）
+
+> **已废止，不再作为运行契约。** 本文的通用 broker、observe / evaluate、
+> observation/v1、审批闭环和同步回读模型已被
+> [`2026-12-06-three-timelines-executable-cleanup.md`](2026-12-06-three-timelines-executable-cleanup.md)
+> 取代。现行实现只保留意图级工具与有界语义事件，请勿按本文接入。
 
 - 日期：2026-12-02。
 - 状态：本地可运行候选实现；复用现有 Absolute Solver / Microduck 候选代码，补齐 observation/v1、固定技能合同、目标条件评估和工具闭环。未发布/部署、未调用模型或连接机器人；真机动作仍关闭。
