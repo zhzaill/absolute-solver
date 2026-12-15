@@ -1,53 +1,152 @@
-/* Absolute Solver · link monitor, retro terminal.
-   The mark is load-bearing: its four states are the run states, not decoration. */
+/* Absolute Solver · link monitor.
+   The panel is the brand: the plate's near-black red, the four generated state marks, and a
+   palette with no third hue — a reading is either white-hot or it is red. */
 .as-monitor {
-  --as-ink: #9fe3c1;
-  --as-dim: #4d7f6a;
-  --as-amber: #f0c36a;
-  --as-bad: #ff6b5a;
-  --as-bg: #060a08;
+  --as-hot: #fff8f5;
+  --as-bright: #ff6852;
+  --as-mid: #e8201a;
+  --as-deep: #80040a;
+  --as-haze: #3a0006;
+  --as-plate: #1a0204;
+  --as-ink: #f2e8e6;
+  --as-mute: #8d6f6c;
   position: relative;
   display: flex;
   flex-direction: column;
   min-height: 520px;
-  padding: 14px 16px 12px;
-  border-radius: 10px;
-  border: 1px solid #163528;
+  padding: 18px 20px 16px;
+  border-radius: 14px;
+  border: 1px solid var(--as-haze);
   background:
-    radial-gradient(120% 90% at 82% 0%, rgba(60, 160, 120, .16), transparent 60%),
-    radial-gradient(90% 70% at 0% 100%, rgba(240, 195, 106, .08), transparent 65%),
-    linear-gradient(180deg, #071009, var(--as-bg));
+    radial-gradient(110% 90% at 80% 0%, rgba(232, 32, 26, .10), transparent 60%),
+    radial-gradient(85% 85% at 50% 58%, var(--as-plate), #000 80%);
   color: var(--as-ink);
-  font: 12px/1.5 "Cascadia Mono", "Consolas", "SFMono-Regular", monospace;
-  letter-spacing: .02em;
+  font: 13px/1.55 "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
   overflow: hidden;
 }
-.as-terminal { position: relative; flex: none; }
+.as-terminal,
+.as-projection { position: relative; z-index: 1; }
+.as-terminal { flex: none; }
 
-/* The projection slot: the device's own page, framed. It keeps its last frame when the
-   device goes quiet — that is the "shadow" — and the grid is drawn over it, not instead of it. */
+/* The mark is not a stamp placed on the card: it is the card's field. One state paints the
+   header mark, the corner badge and this watermark from the same generated form. */
+.as-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.as-backdrop::before {
+  content: "";
+  position: absolute;
+  right: -4%;
+  top: 0;
+  width: 56%;
+  aspect-ratio: 1;
+  background: var(--as-mark, none) center / contain no-repeat;
+  opacity: .05;
+  mix-blend-mode: screen;
+}
+
+.as-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--as-haze);
+}
+.as-mark { display: block; width: 44px; height: 44px; flex: none; }
+.as-title { display: flex; flex-direction: column; gap: 1px; }
+.as-title b { font-size: 13px; font-weight: 600; letter-spacing: .2em; color: var(--as-hot); }
+.as-title span { font-size: 10.5px; letter-spacing: .2em; color: var(--as-mute); }
+.as-clock {
+  margin-left: auto;
+  color: var(--as-mute);
+  letter-spacing: .1em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Corner badge: the same mark, smaller, always readable next to the numbers. The form is the
+   signal — the label only names it. */
+.as-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: 10px;
+  padding: 4px 13px 4px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--as-haze);
+  color: var(--as-mute);
+  font-size: 12px;
+  letter-spacing: .16em;
+}
+.as-badge-icon { display: block; width: 22px; height: 22px; }
+.as-badge[data-state="solve"] { color: var(--as-bright); border-color: var(--as-deep); }
+.as-badge[data-state="dispatch"] { color: var(--as-hot); border-color: var(--as-deep); }
+.as-badge[data-state="hold"] {
+  color: var(--as-hot);
+  border-color: var(--as-mid);
+  background: rgba(232, 32, 26, .18);
+}
+
+.as-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  column-gap: 22px;
+  padding: 4px 0 6px;
+}
+.as-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 0 9px;
+  border-bottom: 1px solid var(--as-haze);
+}
+.as-k { font-size: 10.5px; letter-spacing: .2em; color: var(--as-mute); }
+.as-v { font-size: 13.5px; color: var(--as-ink); font-variant-numeric: tabular-nums; word-break: break-word; }
+.as-cell[data-tone="ok"] .as-v { color: var(--as-hot); }
+.as-cell[data-tone="warn"] .as-v { color: var(--as-bright); text-shadow: 0 0 12px rgba(255, 104, 82, .35); }
+.as-cell[data-tone="bad"] .as-v {
+  align-self: flex-start;
+  padding: 0 7px;
+  border-radius: 3px;
+  background: var(--as-mid);
+  color: #120102;
+}
+
+.as-foot {
+  padding-top: 10px;
+  color: var(--as-mute);
+  font-size: 12px;
+  letter-spacing: .04em;
+}
+.as-monitor .as-foot:empty { display: none; }
+
+/* The projection slot: the device's own page, framed and otherwise untouched. It keeps its
+   last frame when the device goes quiet — that is the "shadow". */
 .as-projection {
   position: relative;
   flex: 1 1 auto;
   min-height: 260px;
-  margin-top: 10px;
-  border: 1px solid #1d3d2e;
-  border-radius: 8px;
+  margin-top: 14px;
+  border: 1px solid var(--as-haze);
+  border-radius: 10px;
   overflow: hidden;
-  background: rgba(4, 8, 6, .65);
+  background: #000;
 }
 .as-projection-head {
   position: absolute;
   top: 0; left: 0;
   z-index: 2;
-  padding: 2px 8px;
-  font-size: 11px;
-  letter-spacing: .12em;
-  color: var(--as-dim);
-  background: rgba(6, 10, 8, .78);
-  border-right: 1px solid #1d3d2e;
-  border-bottom: 1px solid #1d3d2e;
-  border-bottom-right-radius: 6px;
+  padding: 3px 10px;
+  font-size: 10.5px;
+  letter-spacing: .2em;
+  color: var(--as-mute);
+  background: rgba(6, 3, 4, .82);
+  border-right: 1px solid var(--as-haze);
+  border-bottom: 1px solid var(--as-haze);
+  border-bottom-right-radius: 8px;
 }
 .as-frame {
   position: absolute;
@@ -55,15 +154,6 @@
   width: 100%;
   height: 100%;
   border: 0;
-  filter: saturate(.85) brightness(.92);
-}
-.as-monitor .as-projection::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background-image:
-    repeating-linear-gradient(180deg, rgba(160, 255, 210, .035) 0 1px, transparent 1px 3px);
 }
 .as-placeholder {
   position: absolute;
@@ -71,108 +161,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--as-dim);
-  letter-spacing: .1em;
+  color: var(--as-mute);
+  font-size: 11px;
+  letter-spacing: .2em;
 }
-/* scanlines + faint grid: the background watermark, kept under the data */
-.as-monitor::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background-image:
-    repeating-linear-gradient(180deg, rgba(160, 255, 210, .045) 0 1px, transparent 1px 3px),
-    linear-gradient(90deg, rgba(160, 255, 210, .03) 1px, transparent 1px),
-    linear-gradient(0deg, rgba(160, 255, 210, .03) 1px, transparent 1px);
-  background-size: auto, 48px 48px, 48px 48px;
-  pointer-events: none;
-  mask-image: radial-gradient(120% 120% at 70% 10%, #000 30%, transparent 85%);
-}
-.as-head {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid #1d3d2e;
-}
-.as-title { color: #cdf5e2; font-weight: 600; letter-spacing: .14em; }
-.as-clock { margin-left: auto; color: var(--as-dim); font-variant-numeric: tabular-nums; }
-
-/* Corner badge: the same mark, smaller, always readable next to the numbers. */
-.as-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-left: 10px;
-  padding: 2px 9px 2px 6px;
-  border-radius: 999px;
-  border: 1px solid #1d3d2e;
-  color: var(--as-dim);
-  letter-spacing: .08em;
-}
-.as-badge-icon { display: inline-flex; width: 15px; height: 15px; }
-.as-badge-icon svg { width: 100%; height: 100%; display: block; }
-.as-badge[data-state="solve"] { color: var(--as-amber); border-color: rgba(240, 195, 106, .5); }
-.as-badge[data-state="dispatch"] { color: var(--as-ink); border-color: rgba(159, 227, 193, .5); }
-.as-badge[data-state="hold"] { color: var(--as-bad); border-color: rgba(255, 107, 90, .55); }
-
-/* The mark: the shape itself, stroked in the state colour. No border, no filler ring — the
-   geometry is the signal (trident = outward action, badge = internal work). */
-.as-mark {
-  display: inline-flex;
-  width: 32px;
-  height: 32px;
-  flex: none;
-  color: var(--as-dim);
-  transition: color .2s ease, filter .2s ease;
-}
-.as-mark svg { width: 100%; height: 100%; display: block; }
-.as-mark[data-state="rest"] { color: var(--as-dim); }
-.as-mark[data-state="solve"] { color: var(--as-amber); filter: drop-shadow(0 0 6px rgba(240, 195, 106, .55)); }
-.as-mark[data-state="dispatch"] { color: var(--as-ink); filter: drop-shadow(0 0 7px rgba(159, 227, 193, .6)); }
-.as-mark[data-state="hold"] { color: var(--as-bad); filter: drop-shadow(0 0 8px rgba(255, 107, 90, .6)); }
-
-/* The same shape, blown up and dropped behind everything: the watermark is the mark, not a
-   pattern pretending to be one. It changes with the state because JS rewrites --as-mark. */
-.as-monitor::after {
-  content: "";
-  position: absolute;
-  right: -6%;
-  bottom: -12%;
-  width: 72%;
-  aspect-ratio: 1;
-  background-image: var(--as-mark, none);
-  background-repeat: no-repeat;
-  background-position: center;
-  background-size: contain;
-  opacity: .14;
-  mix-blend-mode: screen;
-  pointer-events: none;
-  transition: opacity .4s ease;
-}
-
-.as-grid {
-  position: relative;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 4px 18px;
-  padding: 10px 0 6px;
-}
-.as-cell { display: flex; align-items: baseline; gap: 10px; }
-.as-k { flex: none; width: 84px; color: var(--as-dim); letter-spacing: .08em; }
-.as-v { color: #d7f7e8; font-variant-numeric: tabular-nums; word-break: break-all; }
-.as-cell.ok .as-v { color: #b8f2d6; }
-.as-cell.warn .as-v { color: var(--as-amber); }
-.as-cell.bad .as-v { color: var(--as-bad); }
-
-.as-foot {
-  position: relative;
-  padding-top: 8px;
-  border-top: 1px dashed #1d3d2e;
-  color: var(--as-dim);
-}
-.as-monitor .as-foot:empty { display: none; }
-
-@media (prefers-reduced-motion: reduce) {
-  .as-mark { transition: none; }
-}
+.as-placeholder[hidden] { display: none; }

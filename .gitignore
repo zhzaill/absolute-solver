@@ -55,9 +55,16 @@
 *.wav
 *.zip
 *.png
+# ...except the brand exports and the iOS home-screen icon we ship
+!assets/brand/png/*.png
+!tools/face/apple-touch-icon.png
 *.bak
 *.memory-new
 *.pre-*.bak
+
+# Python bytecode
+__pycache__/
+*.pyc
 
 # Local secrets and editor state
 .env
