@@ -32,10 +32,43 @@ export interface RemoteToolCallContext {
   callId: string;
   /** Absolute epoch milliseconds after which the gateway fails the call. */
   deadlineMs?: number;
+  /** Aborted when the gateway cancels this call (`tool_cancel`: timeout/aborted/shutdown). */
+  signal: AbortSignal;
 }
 
-/** Handler return: a plain string or an object with `text` (and optional blobs kept locally). */
-export type RemoteToolResult = string | { text: string; blobs?: unknown[] };
+/**
+ * A blob accepted from SDK callers. Supply exactly one of:
+ * - `dataBase64`: standard padded base64 (validated strictly, <= 1 MiB decoded);
+ * - `bytes`: raw bytes (encoded to base64 on the wire, <= 1 MiB).
+ * `mime` must be `type/subtype`; `name` is optional; `fallbackText` defaults to
+ * `name || mime` on the gateway. At most 8 blobs / 2 MiB decoded per message.
+ */
+export type RemoteBlobInput =
+  | {
+      mime: string;
+      name?: string;
+      fallbackText?: string;
+      dataBase64: string;
+      bytes?: never;
+    }
+  | {
+      mime: string;
+      name?: string;
+      fallbackText?: string;
+      bytes: Uint8Array;
+      dataBase64?: never;
+    };
+
+export interface RemoteToolResultObject {
+  text: string;
+  /** Blobs attached to a successful tool result (ignored when `failed` is true). */
+  blobs?: RemoteBlobInput[];
+  /** When true, sends a failed tool result with `text` as the error message. */
+  failed?: boolean;
+}
+
+/** Handler return: a plain string or `{ text, blobs?, failed? }`. */
+export type RemoteToolResult = string | RemoteToolResultObject;
 
 export type RemoteToolHandler = (
   args: Record<string, unknown>,
@@ -47,6 +80,14 @@ export interface RemoteWorldEventInput {
   text: string;
   meta?: Record<string, unknown>;
   tags?: string[];
+  /** Optional blobs attached to the stored event (same shape/limits as tool result blobs). */
+  blobs?: RemoteBlobInput[];
+  /**
+   * Optional idempotency key (1–120 chars). A retry with the same key returns
+   * the cached cursor without pushing again. If omitted, the SDK generates a
+   * fresh key per call; pass an explicit key if you want caller retries to dedupe.
+   */
+  idempotencyKey?: string;
 }
 
 export interface RemoteWorldEvent {

@@ -18,6 +18,7 @@ export const DEFAULTS = {
   eventPrefix: 'remote.',
   callTimeoutMs: 5000,
   subscribePollMs: 200,
+  heartbeatMs: 15000,
 };
 
 const NAME_RE = /^[a-zA-Z0-9_]+$/;
@@ -72,6 +73,11 @@ export function validateConfig(raw) {
     throw new Error('worlds.remote.subscribePollMs must be an integer between 10 and 60000');
   }
 
+  const heartbeatMs = config.heartbeatMs === undefined ? DEFAULTS.heartbeatMs : config.heartbeatMs;
+  if (!Number.isInteger(heartbeatMs) || (heartbeatMs !== 0 && (heartbeatMs < 50 || heartbeatMs > 600000))) {
+    throw new Error('worlds.remote.heartbeatMs must be 0 (disabled) or an integer between 50 and 600000');
+  }
+
   const clients = config.clients === undefined ? [] : config.clients;
   if (!Array.isArray(clients)) throw new Error('worlds.remote.clients must be an array');
 
@@ -118,6 +124,7 @@ export function validateConfig(raw) {
     eventPrefix,
     callTimeoutMs,
     subscribePollMs,
+    heartbeatMs,
   };
 }
 

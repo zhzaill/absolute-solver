@@ -5,6 +5,7 @@
 import { RemoteWorldError } from './types.js';
 import type {
   PushEventReceipt,
+  RemoteBlobInput,
   RemoteEventListener,
   RemoteEventFilter,
   RemoteSubscribeOptions,
@@ -27,9 +28,21 @@ const MAX_TOOL_NAME_LENGTH = 64;
 const MAX_DESCRIPTION_LENGTH = 4000;
 const MAX_ID_LENGTH = 200;
 const MAX_CACHED_TOOL_CALLS = 512;
+const MAX_CANCELLED_CALL_IDS = 512;
 const DEFAULT_RECONNECT_BASE_MS = 250;
 const DEFAULT_RECONNECT_MAX_MS = 5000;
 const DEFAULT_CONNECT_TIMEOUT_MS = 10_000;
+
+// Mirrors of the gateway blob/idempotency caps (validated client-side before sending).
+const MAX_BLOBS_PER_MESSAGE = 8;
+const MAX_BLOB_BYTES = 1024 * 1024;
+const MAX_BLOBS_TOTAL_BYTES = 2 * 1024 * 1024;
+const MAX_BLOB_MIME_LENGTH = 200;
+const MAX_BLOB_NAME_LENGTH = 200;
+const MAX_BLOB_FALLBACK_CHARS = 4000;
+const MAX_IDEMPOTENCY_KEY_LENGTH = 120;
+const MIME_RE = /^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*\/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*$/;
+const BASE64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
 
 interface ToolRegistration {
   name: string;
@@ -38,14 +51,21 @@ interface ToolRegistration {
   handler: RemoteToolHandler;
 }
 
+/** Wire blob shape: `{ mime, dataBase64, name?, fallbackText? }`. */
+interface WireBlob {
+  mime: string;
+  dataBase64: string;
+  name?: string;
+  fallbackText?: string;
+}
+
 interface ToolResultPayload {
   type: 'tool_result';
   id: string;
   ok: boolean;
   text?: string;
   error?: string;
-  /** Kept on the cached result; protocol v0 frames only carry text/error. */
-  blobs?: unknown[];
+  blobs?: WireBlob[];
 }
 
 interface ToolCallEntry {
@@ -54,6 +74,9 @@ interface ToolCallEntry {
   result?: ToolResultPayload;
   /** True while a finished result still has to be sent after a reconnect. */
   pendingSend: boolean;
+  /** True once a gateway `tool_cancel` arrived for this call. */
+  cancelled: boolean;
+  controller: AbortController;
 }
 
 interface HandshakeState {
@@ -108,6 +131,102 @@ class SubscriptionState implements Subscription {
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** Encode raw bytes to standard padded base64 without runtime dependencies. */
+function bytesToBase64(bytes: Uint8Array): string {
+  const nodeBuffer = (globalThis as {
+    Buffer?: { from(input: Uint8Array): { toString(encoding: string): string } };
+  }).Buffer;
+  if (nodeBuffer) return nodeBuffer.from(bytes).toString('base64');
+  let binary = '';
+  const chunk = 0x8000;
+  for (let offset = 0; offset < bytes.length; offset += chunk) {
+    const slice = bytes.subarray(offset, Math.min(bytes.length, offset + chunk));
+    let part = '';
+    for (let index = 0; index < slice.length; index += 1) part += String.fromCharCode(slice[index]);
+    binary += part;
+  }
+  return globalThis.btoa(binary);
+}
+
+/** Strict-enough base64 check; returns decoded byte length or null when invalid. */
+function base64DecodedLength(value: unknown): number | null {
+  if (typeof value !== 'string' || value.length % 4 !== 0) return null;
+  if (!BASE64_RE.test(value)) return null;
+  const padding = value.endsWith('==') ? 2 : value.endsWith('=') ? 1 : 0;
+  return (value.length / 4) * 3 - padding;
+}
+
+/**
+ * Validate caller-supplied blobs (`{ mime, name?, fallbackText?, dataBase64 | bytes }`)
+ * and encode them to the wire shape. Throws RemoteWorldError('bad_message', …)
+ * before anything is sent when invalid or over the caps.
+ */
+function normalizeBlobs(rawBlobs: unknown, field: string): WireBlob[] | undefined {
+  if (rawBlobs === undefined) return undefined;
+  if (!Array.isArray(rawBlobs)) {
+    throw new RemoteWorldError('bad_message', `${field} must be an array of at most ${MAX_BLOBS_PER_MESSAGE} blobs`);
+  }
+  if (rawBlobs.length > MAX_BLOBS_PER_MESSAGE) {
+    throw new RemoteWorldError('bad_message', `${field} supports at most ${MAX_BLOBS_PER_MESSAGE} blobs`);
+  }
+  const out: WireBlob[] = [];
+  let total = 0;
+  for (const [index, raw] of rawBlobs.entries()) {
+    const path = `${field}[${index}]`;
+    if (!isPlainObject(raw)) throw new RemoteWorldError('bad_message', `${path} must be an object`);
+    for (const key of Object.keys(raw)) {
+      if (key !== 'mime' && key !== 'dataBase64' && key !== 'bytes' && key !== 'name' && key !== 'fallbackText') {
+        throw new RemoteWorldError('bad_message', `${path}.${key} is not a supported blob field`);
+      }
+    }
+    const { mime, name, fallbackText, dataBase64, bytes } = raw;
+    if (typeof mime !== 'string' || mime.length > MAX_BLOB_MIME_LENGTH || !MIME_RE.test(mime)) {
+      throw new RemoteWorldError('bad_message', `${path}.mime must be a "type/subtype" string of at most ${MAX_BLOB_MIME_LENGTH} characters`);
+    }
+    if (name !== undefined && (typeof name !== 'string' || name.length === 0 || name.length > MAX_BLOB_NAME_LENGTH)) {
+      throw new RemoteWorldError('bad_message', `${path}.name must be a non-empty string of at most ${MAX_BLOB_NAME_LENGTH} characters`);
+    }
+    if (fallbackText !== undefined && (typeof fallbackText !== 'string' || fallbackText.length === 0 || fallbackText.length > MAX_BLOB_FALLBACK_CHARS)) {
+      throw new RemoteWorldError('bad_message', `${path}.fallbackText must be a non-empty string of at most ${MAX_BLOB_FALLBACK_CHARS} characters`);
+    }
+    const hasBase64 = dataBase64 !== undefined;
+    const hasBytes = bytes !== undefined;
+    if (hasBase64 === hasBytes) {
+      throw new RemoteWorldError('bad_message', `${path} must provide exactly one of dataBase64 or bytes`);
+    }
+    let encoded: string;
+    let size: number;
+    if (hasBase64) {
+      const decodedLength = base64DecodedLength(dataBase64);
+      if (decodedLength === null) {
+        throw new RemoteWorldError('bad_message', `${path}.dataBase64 is not valid base64`);
+      }
+      size = decodedLength;
+      encoded = dataBase64 as string;
+    } else {
+      if (!(bytes instanceof Uint8Array)) {
+        throw new RemoteWorldError('bad_message', `${path}.bytes must be a Uint8Array`);
+      }
+      size = bytes.byteLength;
+      encoded = bytesToBase64(bytes);
+    }
+    if (size > MAX_BLOB_BYTES) {
+      throw new RemoteWorldError('bad_message', `${path} exceeds ${MAX_BLOB_BYTES} bytes decoded`);
+    }
+    total += size;
+    if (total > MAX_BLOBS_TOTAL_BYTES) {
+      throw new RemoteWorldError('bad_message', `${field} exceeds ${MAX_BLOBS_TOTAL_BYTES} bytes decoded in total`);
+    }
+    out.push({
+      mime,
+      dataBase64: encoded,
+      ...(name !== undefined ? { name } : {}),
+      ...(fallbackText !== undefined ? { fallbackText } : {}),
+    });
+  }
+  return out;
 }
 
 function errorMessage(error: unknown): string {
@@ -166,20 +285,22 @@ function decodeEvent(raw: unknown): RemoteWorldEvent | null {
 function normalizeToolResult(id: string, value: RemoteToolResult): ToolResultPayload {
   if (typeof value === 'string') return { type: 'tool_result', id, ok: true, text: value };
   if (isPlainObject(value) && typeof value.text === 'string') {
+    if (value.failed !== undefined && typeof value.failed !== 'boolean') {
+      throw new RemoteWorldError('bad_message', 'Tool handler result "failed" must be a boolean');
+    }
+    if (value.failed === true) {
+      return { type: 'tool_result', id, ok: false, error: value.text || 'Remote tool failed' };
+    }
+    const blobs = normalizeBlobs(value.blobs, 'tool result blobs');
     return {
       type: 'tool_result',
       id,
       ok: true,
       text: value.text,
-      ...(Array.isArray(value.blobs) ? { blobs: value.blobs } : {}),
+      ...(blobs && blobs.length ? { blobs } : {}),
     };
   }
-  return {
-    type: 'tool_result',
-    id,
-    ok: false,
-    error: 'Tool handler must return a string or { text: string }',
-  };
+  throw new RemoteWorldError('bad_message', 'Tool handler must return a string or { text: string, blobs?, failed? }');
 }
 
 export class RemoteWorldClient {
@@ -204,9 +325,13 @@ export class RemoteWorldClient {
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private reconnectAttempt = 0;
   private idCounter = 0;
+  private idempotencyCounter = 0;
+  private lastPingAtMs: number | null = null;
 
   private readonly tools = new Map<string, ToolRegistration>();
   private readonly toolCalls = new Map<string, ToolCallEntry>();
+  /** Bounded FIFO of cancelled call ids; late duplicate tool_calls for them are ignored. */
+  private readonly cancelledCallIds = new Set<string>();
   private readonly pushPending = new Map<string, PushPending>();
   private readonly pendingSubscriptions = new Map<string, SubscribePending>();
   private readonly subscriptions = new Map<string, SubscriptionState>();
@@ -256,6 +381,11 @@ export class RemoteWorldClient {
   /** Number of reconnect timers currently scheduled/attempted since the last welcome. */
   get reconnectAttempts(): number {
     return this.reconnectAttempt;
+  }
+
+  /** Epoch ms of the last heartbeat `ping` answered by this client, or null. */
+  get lastPingAt(): number | null {
+    return this.lastPingAtMs;
   }
 
   // ── Tools ──────────────────────────────────────────────────────────
@@ -493,6 +623,12 @@ export class RemoteWorldClient {
       case 'tool_call':
         this.handleToolCall(message);
         break;
+      case 'tool_cancel':
+        this.handleToolCancel(message);
+        break;
+      case 'ping':
+        this.handlePing(message);
+        break;
       case 'event_batch':
         this.handleEventBatch(message);
         break;
@@ -610,21 +746,25 @@ export class RemoteWorldClient {
   private handleToolCall(message: Record<string, unknown>): void {
     const id = typeof message.id === 'string' && message.id.length > 0 && message.id.length <= MAX_ID_LENGTH ? message.id : null;
     if (id === null) return;
+    // A cancelled id stays remembered (bounded): a late duplicate tool_call is
+    // ignored instead of re-executing side effects or sending a stale result.
+    if (this.cancelledCallIds.has(id)) return;
     const existing = this.toolCalls.get(id);
     if (existing) {
       // Duplicate/resend: cached result if ready, never re-run the handler.
-      if (existing.result) this.sendToolResult(existing);
+      if (!existing.cancelled && existing.result) this.sendToolResult(existing);
       return;
     }
     const toolName = typeof message.tool === 'string' ? message.tool : '';
     const args = isPlainObject(message.args) ? message.args : {};
-    const registration = this.tools.get(toolName);
+    const controller = new AbortController();
     const ctx: RemoteToolCallContext = {
       callId: id,
       ...(typeof message.deadlineMs === 'number' ? { deadlineMs: message.deadlineMs } : {}),
+      signal: controller.signal,
     };
     let promise: Promise<ToolResultPayload>;
-    if (!registration) {
+    if (!this.tools.has(toolName)) {
       promise = Promise.resolve({
         type: 'tool_result',
         id,
@@ -632,16 +772,24 @@ export class RemoteWorldClient {
         error: `Unknown tool: ${toolName || '(missing)'}`,
       });
     } else {
+      const registration = this.tools.get(toolName) as ToolRegistration;
       promise = Promise.resolve()
         .then(() => registration.handler(args, ctx))
         .then(
-          (value) => normalizeToolResult(id, value),
+          (value) => {
+            try {
+              return normalizeToolResult(id, value);
+            } catch (error) {
+              return { type: 'tool_result', id, ok: false, error: errorMessage(error) } as ToolResultPayload;
+            }
+          },
           (error): ToolResultPayload => ({ type: 'tool_result', id, ok: false, error: errorMessage(error) }),
         );
     }
-    const entry: ToolCallEntry = { id, promise, pendingSend: true };
+    const entry: ToolCallEntry = { id, promise, pendingSend: true, cancelled: false, controller };
     this.toolCalls.set(id, entry);
     void promise.then((payload) => {
+      if (entry.cancelled) return; // cancelled: drop the late result, send nothing
       entry.result = payload;
       entry.pendingSend = true;
       this.sendToolResult(entry);
@@ -649,12 +797,57 @@ export class RemoteWorldClient {
     this.pruneToolCalls();
   }
 
+  /**
+   * Gateway cancelled a call (`timeout` | `aborted` | `shutdown`): abort the
+   * handler's AbortSignal, drop any cached/outbox result, and remember the id
+   * so a late duplicate `tool_call` is not executed.
+   */
+  private handleToolCancel(message: Record<string, unknown>): void {
+    const id = typeof message.id === 'string' && message.id.length > 0 && message.id.length <= MAX_ID_LENGTH ? message.id : null;
+    if (id === null) return;
+    const reason = typeof message.reason === 'string' && message.reason.length > 0 ? message.reason.slice(0, 120) : 'cancelled';
+    this.rememberCancelledCall(id);
+    const entry = this.toolCalls.get(id);
+    if (!entry) return;
+    entry.cancelled = true;
+    entry.result = undefined;
+    entry.pendingSend = false;
+    this.toolCalls.delete(id);
+    try {
+      entry.controller.abort(new RemoteWorldError('cancelled', `Tool call was cancelled by the gateway (${reason})`));
+    } catch {
+      /* ignore abort listener failures */
+    }
+  }
+
+  private rememberCancelledCall(id: string): void {
+    if (this.cancelledCallIds.has(id)) return;
+    this.cancelledCallIds.add(id);
+    while (this.cancelledCallIds.size > MAX_CANCELLED_CALL_IDS) {
+      const oldest = this.cancelledCallIds.values().next().value;
+      if (oldest === undefined) break;
+      this.cancelledCallIds.delete(oldest);
+    }
+  }
+
+  /** Reply `pong` with the same id to a gateway heartbeat `ping`. */
+  private handlePing(message: Record<string, unknown>): void {
+    if (typeof message.id !== 'string' || message.id.length === 0 || message.id.length > MAX_ID_LENGTH) return;
+    this.lastPingAtMs = Date.now();
+    this.sendRaw({ type: 'pong', id: message.id });
+  }
+
   private sendToolResult(entry: ToolCallEntry): void {
+    if (entry.cancelled) return;
     const result = entry.result;
     if (!result) return;
     const wire: Record<string, unknown> = { type: 'tool_result', id: result.id, ok: result.ok };
-    if (result.ok) wire.text = result.text ?? '';
-    else wire.error = result.error ?? 'Tool failed';
+    if (result.ok) {
+      wire.text = result.text ?? '';
+      if (result.blobs && result.blobs.length) wire.blobs = result.blobs;
+    } else {
+      wire.error = result.error ?? 'Tool failed';
+    }
     if (this.sendRaw(wire)) entry.pendingSend = false;
     // If the send fails, the cached result stays pendingSend and is re-sent on reconnect.
   }
@@ -675,6 +868,21 @@ export class RemoteWorldClient {
 
   // ── push_event ─────────────────────────────────────────────────────
 
+  /** Fresh idempotency key for callers that did not supply one (crypto.randomUUID when available). */
+  private generateIdempotencyKey(): string {
+    const cryptoApi = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto;
+    if (cryptoApi && typeof cryptoApi.randomUUID === 'function') {
+      try {
+        const value = cryptoApi.randomUUID();
+        if (typeof value === 'string' && value.length > 0 && value.length <= MAX_IDEMPOTENCY_KEY_LENGTH) return value;
+      } catch {
+        /* fall through to counter-based key */
+      }
+    }
+    this.idempotencyCounter += 1;
+    return `push-${this.idempotencyCounter}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`.slice(0, MAX_IDEMPOTENCY_KEY_LENGTH);
+  }
+
   /** Push an external event through the gateway; resolves with the stored cursor. */
   async pushEvent(event: RemoteWorldEventInput): Promise<PushEventReceipt> {
     if (!isPlainObject(event)) throw new RemoteWorldError('bad_message', 'event must be an object');
@@ -688,16 +896,30 @@ export class RemoteWorldClient {
     if (event.tags !== undefined && (!Array.isArray(event.tags) || event.tags.some((tag) => typeof tag !== 'string'))) {
       throw new RemoteWorldError('bad_message', 'event.tags must be an array of strings');
     }
+    if (event.idempotencyKey !== undefined && (
+      typeof event.idempotencyKey !== 'string'
+      || event.idempotencyKey.length === 0
+      || event.idempotencyKey.length > MAX_IDEMPOTENCY_KEY_LENGTH
+    )) {
+      throw new RemoteWorldError(
+        'bad_message',
+        `idempotencyKey must be a non-empty string of at most ${MAX_IDEMPOTENCY_KEY_LENGTH} characters`,
+      );
+    }
+    const blobs = normalizeBlobs(event.blobs, 'event.blobs');
     if (!this.connectedFlag) throw new RemoteWorldError('not_connected', 'connect() before pushEvent()');
     const id = this.newId('push');
+    const idempotencyKey = event.idempotencyKey ?? this.generateIdempotencyKey();
     const payload: Record<string, unknown> = {
       type: 'push_event',
       id,
+      idempotencyKey,
       event: {
         type: event.type,
         text: event.text,
         ...(event.meta !== undefined ? { meta: event.meta } : {}),
         ...(event.tags !== undefined ? { tags: event.tags } : {}),
+        ...(blobs && blobs.length ? { blobs } : {}),
       },
     };
     return await new Promise<PushEventReceipt>((resolve, reject) => {

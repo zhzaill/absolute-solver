@@ -8,8 +8,12 @@ export {
   HELLO_TIMEOUT_MS,
   TOOL_NAME_RE,
   EVENT_TAGS,
+  MAX_BLOBS_PER_MESSAGE,
+  MAX_BLOB_BYTES,
+  MAX_BLOBS_TOTAL_BYTES,
+  MAX_IDEMPOTENCY_KEY_LENGTH,
 } from './protocol.js';
-export { RemoteWorld } from './world.js';
+export { RemoteWorld, MAX_AUDIT_ENTRIES, MAX_PUSH_IDEMPOTENCY_ENTRIES } from './world.js';
 
 /**
  * Cortico API 6 WorldDefinition for the Remote World gateway.

@@ -47,6 +47,7 @@ export function createFakeHost() {
         text: event.text,
         ...(event.meta !== undefined ? { meta: event.meta } : {}),
         ...(Array.isArray(event.tags) && event.tags.length ? { tags: [...event.tags] } : {}),
+        ...(Array.isArray(event.blobs) && event.blobs.length ? { blobs: event.blobs } : {}),
       };
       events.push(envelope);
       return envelope;

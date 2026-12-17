@@ -220,17 +220,285 @@ test('handler errors become failed tool receipts and structured results keep tex
   });
   client.tool('structured', 'Returns object', { type: 'object', properties: {} }, () => ({
     text: 'structured-text',
-    blobs: [{ note: 'local' }],
+    blobs: [{ mime: 'text/plain', name: 'note.txt', bytes: new TextEncoder().encode('note-body') }],
+  }));
+  client.tool('softfail', 'Returns failed object', { type: 'object', properties: {} }, () => ({
+    text: 'soft failure message',
+    failed: true,
+    blobs: [{ mime: 'text/plain', dataBase64: 'aGk=' }],
   }));
   try {
     await client.connect();
-    await waitFor(() => world.tools().length === 2);
+    await waitFor(() => world.tools().length === 3);
     const boom = await world.tools().find((tool) => tool.name === 'rw_alpha_boom').handler({});
     assert.equal(boom.failed, true);
     assert.match(boom.text, /exploded/);
     const structured = await world.tools().find((tool) => tool.name === 'rw_alpha_structured').handler({});
     assert.equal(structured.failed, undefined);
     assert.equal(structured.text, 'structured-text');
+    assert.equal(structured.blobs.length, 1);
+    assert.equal(structured.blobs[0].mime, 'text/plain');
+    assert.equal(structured.blobs[0].name, 'note.txt');
+    assert.equal(structured.blobs[0].fallbackText, 'note.txt');
+    assert.equal(Buffer.from(structured.blobs[0].bytes).toString('utf8'), 'note-body');
+    const softfail = await world.tools().find((tool) => tool.name === 'rw_alpha_softfail').handler({});
+    assert.equal(softfail.failed, true);
+    assert.equal(softfail.text, 'soft failure message');
+    assert.equal(softfail.blobs, undefined);
+  } finally {
+    await client.close();
+    await world.stop();
+  }
+});
+
+test('gateway timeout aborts the handler signal, sends no late result and leaves the client healthy', async () => {
+  const { world, url } = await startGateway({ callTimeoutMs: 120 });
+  const client = new RemoteWorldClient({ url, clientId: 'alpha', token: 'alpha-token' });
+  let slowAborted = false;
+  let rejectingAborted = false;
+  let slowResolvedLate = false;
+  let rejectingSettled = false;
+  client.tool('slow', 'Slow', { type: 'object', properties: {} }, (_args, ctx) => new Promise((resolve) => {
+    assert.ok(ctx?.signal instanceof AbortSignal);
+    assert.equal(typeof ctx.callId, 'string');
+    ctx.signal.addEventListener('abort', () => {
+      slowAborted = true;
+      setTimeout(() => {
+        slowResolvedLate = true;
+        resolve('late-result');
+      }, 15);
+    }, { once: true });
+  }));
+  client.tool('rejecting', 'Rejects after abort', { type: 'object', properties: {} }, (_args, ctx) => new Promise((_resolve, reject) => {
+    ctx?.signal.addEventListener('abort', () => {
+      rejectingAborted = true;
+      rejectingSettled = true;
+      reject(new Error('aborted-late'));
+    }, { once: true });
+  }));
+  client.tool('ok', 'OK', { type: 'object', properties: {} }, () => 'ok-result');
+  const unhandled = [];
+  const onUnhandled = (reason) => { unhandled.push(reason); };
+  process.on('unhandledRejection', onUnhandled);
+  try {
+    await client.connect();
+    await waitFor(() => world.tools().length === 3);
+    const sent = [];
+    const ws = client.ws;
+    const originalSend = ws.send.bind(ws);
+    ws.send = (data) => {
+      try { sent.push(JSON.parse(String(data))); } catch { /* ignore non-JSON */ }
+      return originalSend(data);
+    };
+
+    const started = Date.now();
+    const result = await world.tools().find((tool) => tool.name === 'rw_alpha_slow').handler({});
+    assert.equal(result.failed, true);
+    assert.match(result.text, /timed out/);
+    assert.ok(Date.now() - started >= 100);
+    await waitFor(() => slowAborted === true);
+    await delay(40);
+    assert.equal(slowResolvedLate, true); // handler resolved late...
+    assert.equal(sent.some((m) => m.type === 'tool_result'), false); // ...but no result was sent
+
+    const result2 = await world.tools().find((tool) => tool.name === 'rw_alpha_rejecting').handler({});
+    assert.equal(result2.failed, true);
+    await waitFor(() => rejectingAborted === true);
+    assert.equal(rejectingSettled, true);
+    await delay(30);
+    assert.equal(sent.some((m) => m.type === 'tool_result'), false);
+
+    // The connection is still healthy and later calls work normally.
+    const okResult = await world.tools().find((tool) => tool.name === 'rw_alpha_ok').handler({});
+    assert.equal(okResult.failed, undefined);
+    assert.equal(okResult.text, 'ok-result');
+    await waitFor(() => sent.some((m) => m.type === 'tool_result' && m.ok === true && m.text === 'ok-result'));
+    await delay(20);
+    assert.deepEqual(unhandled, []);
+  } finally {
+    process.off('unhandledRejection', onUnhandled);
+    await client.close();
+    await world.stop();
+  }
+});
+
+test('SDK blobs round-trip for tool results and pushEvent; invalid or oversize blobs are rejected before sending', async () => {
+  const { world, host, url } = await startGateway();
+  const client = new RemoteWorldClient({ url, clientId: 'alpha', token: 'alpha-token' });
+  const toolBytes = new Uint8Array([0, 1, 2, 250, 255]);
+  client.tool('blob', 'Returns blobs', { type: 'object', properties: {} }, () => ({
+    text: 'blobbed',
+    blobs: [
+      { mime: 'image/png', name: 'shot.png', bytes: toolBytes },
+      { mime: 'text/plain', fallbackText: 'note', dataBase64: Buffer.from('hello').toString('base64') },
+    ],
+  }));
+  client.tool('badblob', 'Invalid base64', { type: 'object', properties: {} }, () => ({
+    text: 'bad',
+    blobs: [{ mime: 'text/plain', dataBase64: '***' }],
+  }));
+  client.tool('badmime', 'Invalid mime', { type: 'object', properties: {} }, () => ({
+    text: 'bad',
+    blobs: [{ mime: 'not a mime', dataBase64: '' }],
+  }));
+  try {
+    await client.connect();
+    await waitFor(() => world.tools().length === 3);
+
+    const outcome = await world.tools().find((tool) => tool.name === 'rw_alpha_blob').handler({});
+    assert.equal(outcome.failed, undefined);
+    assert.equal(outcome.text, 'blobbed');
+    assert.equal(outcome.blobs.length, 2);
+    assert.deepEqual(new Uint8Array(outcome.blobs[0].bytes), toolBytes);
+    assert.equal(outcome.blobs[0].mime, 'image/png');
+    assert.equal(outcome.blobs[0].name, 'shot.png');
+    assert.equal(outcome.blobs[0].fallbackText, 'shot.png');
+    assert.equal(outcome.blobs[1].mime, 'text/plain');
+    assert.equal(outcome.blobs[1].name, undefined);
+    assert.equal(outcome.blobs[1].fallbackText, 'note');
+    assert.equal(Buffer.from(outcome.blobs[1].bytes).toString('utf8'), 'hello');
+
+    // Invalid tool-return blobs become failed receipts without sending bad blob data.
+    const bad = await world.tools().find((tool) => tool.name === 'rw_alpha_badblob').handler({});
+    assert.equal(bad.failed, true);
+    assert.match(bad.text, /base64/);
+    const badMime = await world.tools().find((tool) => tool.name === 'rw_alpha_badmime').handler({});
+    assert.equal(badMime.failed, true);
+    assert.match(badMime.text, /mime/);
+
+    // pushEvent with bytes encodes to base64 on the wire and reaches the host as BlobInput.
+    const eventBytes = new Uint8Array([7, 8, 9, 255]);
+    const receipt = await client.pushEvent({
+      type: 'remote.attachment',
+      text: 'attached',
+      blobs: [{ mime: 'application/octet-stream', name: 'data.bin', bytes: eventBytes }],
+    });
+    assert.equal(host.events.length, 1);
+    const stored = host.events.find((event) => event.cursor === receipt.cursor);
+    assert.equal(stored.blobs.length, 1);
+    assert.deepEqual(new Uint8Array(stored.blobs[0].bytes), eventBytes);
+    assert.equal(stored.blobs[0].mime, 'application/octet-stream');
+    assert.equal(stored.blobs[0].name, 'data.bin');
+    assert.equal(stored.blobs[0].fallbackText, 'data.bin');
+
+    const receipt2 = await client.pushEvent({
+      type: 'remote.note',
+      text: 'note',
+      blobs: [{ mime: 'text/plain', dataBase64: Buffer.from('abc').toString('base64') }],
+    });
+    assert.equal(host.events.length, 2);
+    const stored2 = host.events.find((event) => event.cursor === receipt2.cursor);
+    assert.equal(stored2.blobs[0].fallbackText, 'text/plain');
+    assert.equal(Buffer.from(stored2.blobs[0].bytes).toString('utf8'), 'abc');
+
+    // Invalid base64 is rejected client-side before sending (no host call, cursor unchanged).
+    await assert.rejects(
+      client.pushEvent({
+        type: 'remote.note',
+        text: 'x',
+        blobs: [{ mime: 'text/plain', dataBase64: 'not-base64!' }],
+      }),
+      (error) => error instanceof RemoteWorldError && error.code === 'bad_message' && /base64/.test(error.message),
+    );
+    assert.equal(host.events.length, 2);
+
+    // Oversize bytes (> 1 MiB decoded) rejected client-side.
+    const huge = new Uint8Array(1024 * 1024 + 1);
+    await assert.rejects(
+      client.pushEvent({
+        type: 'remote.note',
+        text: 'x',
+        blobs: [{ mime: 'application/octet-stream', bytes: huge }],
+      }),
+      (error) => error instanceof RemoteWorldError && error.code === 'bad_message' && /1048576/.test(error.message),
+    );
+    assert.equal(host.events.length, 2);
+
+    // Invalid mime and too many blobs rejected client-side.
+    await assert.rejects(
+      client.pushEvent({ type: 'remote.note', text: 'x', blobs: [{ mime: 'nope', dataBase64: '' }] }),
+      (error) => error instanceof RemoteWorldError && error.code === 'bad_message' && /mime/.test(error.message),
+    );
+    await assert.rejects(
+      client.pushEvent({
+        type: 'remote.note',
+        text: 'x',
+        blobs: Array.from({ length: 9 }, () => ({ mime: 'text/plain', dataBase64: '' })),
+      }),
+      (error) => error instanceof RemoteWorldError && error.code === 'bad_message' && /8/.test(error.message),
+    );
+    assert.equal(host.events.length, 2);
+  } finally {
+    await client.close();
+    await world.stop();
+  }
+});
+
+test('SDK answers heartbeat pings and stays connected across several intervals and a reconnect', async () => {
+  const { world, url } = await startGateway({ heartbeatMs: 60 });
+  const client = new RemoteWorldClient({
+    url,
+    clientId: 'alpha',
+    token: 'alpha-token',
+    reconnectBaseMs: 25,
+    reconnectMaxMs: 100,
+  });
+  try {
+    await client.connect();
+    await waitFor(() => client.lastPingAt !== null, { timeout: 1000 });
+    const firstPingAt = client.lastPingAt;
+    await delay(240);
+    assert.equal(client.connected, true);
+    assert.ok(client.lastPingAt !== null && client.lastPingAt >= firstPingAt);
+
+    client.dropConnection();
+    await waitFor(() => client.connected === false);
+    await waitFor(() => client.connected === true, { timeout: 2000 });
+    await waitFor(() => client.lastPingAt !== null && client.lastPingAt > firstPingAt, { timeout: 1000 });
+    await delay(200);
+    assert.equal(client.connected, true);
+  } finally {
+    await client.close();
+    await world.stop();
+  }
+});
+
+test('SDK pushEvent idempotency keys make caller retries safe and generated keys differ', async () => {
+  const { world, host, url } = await startGateway();
+  const client = new RemoteWorldClient({ url, clientId: 'alpha', token: 'alpha-token' });
+  try {
+    await client.connect();
+    const first = await client.pushEvent({ type: 'remote.ping', text: 'once', idempotencyKey: 'retry-key' });
+    const retry = await client.pushEvent({ type: 'remote.ping', text: 'once', idempotencyKey: 'retry-key' });
+    assert.equal(first.cursor, retry.cursor);
+    assert.equal(host.events.length, 1);
+
+    const other = await client.pushEvent({ type: 'remote.ping', text: 'once', idempotencyKey: 'other-key' });
+    assert.notEqual(other.cursor, first.cursor);
+    assert.equal(host.events.length, 2);
+
+    // Keys omitted: each call generates a fresh key, so both push.
+    const auto1 = await client.pushEvent({ type: 'remote.ping', text: 'auto' });
+    const auto2 = await client.pushEvent({ type: 'remote.ping', text: 'auto' });
+    assert.notEqual(auto1.cursor, auto2.cursor);
+    assert.equal(host.events.length, 4);
+
+    // Failed pushes are not cached as successes: the same key can be reused after a validation failure.
+    await assert.rejects(
+      client.pushEvent({ type: 'other.bad', text: 'bad prefix', idempotencyKey: 'reuse-after-fail' }),
+      (error) => error instanceof RemoteWorldError && error.code === 'bad_message',
+    );
+    assert.equal(host.events.length, 4);
+    const afterFail = await client.pushEvent({ type: 'remote.ping', text: 'now valid', idempotencyKey: 'reuse-after-fail' });
+    assert.equal(host.events.length, 5);
+    assert.equal(host.events.at(-1).cursor, afterFail.cursor);
+
+    // Over-long key rejected client-side.
+    await assert.rejects(
+      client.pushEvent({ type: 'remote.ping', text: 'x', idempotencyKey: 'k'.repeat(121) }),
+      (error) => error instanceof RemoteWorldError && error.code === 'bad_message',
+    );
+    assert.equal(host.events.length, 5);
   } finally {
     await client.close();
     await world.stop();

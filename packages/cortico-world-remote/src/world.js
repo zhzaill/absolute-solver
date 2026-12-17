@@ -28,12 +28,31 @@ import {
   serializeStoredEvent,
   validateFilter,
   validateHelloTools,
+  validateIdempotencyKey,
   validateRemoteEvent,
   validateToolResult,
 } from './protocol.js';
 
 const WS_OPEN = 1;
 const NOOP_LOG = { trace() {}, debug() {}, info() {}, warn() {}, error() {} };
+/** Bounded in-memory audit trail size. */
+export const MAX_AUDIT_ENTRIES = 200;
+/** Bounded per-client push_event idempotency cache size. */
+export const MAX_PUSH_IDEMPOTENCY_ENTRIES = 256;
+const HEARTBEAT_CLOSE_CODE = 4009;
+
+function cloneAuditEntry(entry) {
+  const copy = { ...entry };
+  if (Array.isArray(entry.tools)) copy.tools = [...entry.tools];
+  if (Array.isArray(entry.clients)) {
+    copy.clients = entry.clients.map((client) => ({
+      ...client,
+      scopes: [...client.scopes],
+      tools: [...client.tools],
+    }));
+  }
+  return copy;
+}
 
 function sendJson(socket, message) {
   if (!socket || socket.readyState !== WS_OPEN) return false;
@@ -100,6 +119,11 @@ export class RemoteWorld {
     /** clientId -> Map(callId -> pending tool call); survives reconnect */
     this.pendingByClient = new Map();
     this.callSeq = 0;
+    this.pingSeq = 0;
+    /** Bounded in-memory audit ring (oldest first). */
+    this.audit = [];
+    /** clientId -> Map(idempotencyKey -> { cursor }); survives reconnect, in-memory only. */
+    this.pushIdempotencyByClient = new Map();
   }
 
   /** Actual bound port (useful when configured with port 0). Null before start/after stop. */
@@ -121,7 +145,7 @@ export class RemoteWorld {
 
   envPromptVars() {
     const connected = [...this.records.values()].filter((record) => record.socket?.readyState === WS_OPEN);
-    const tools = this.tools();
+    const tools = this.snapshotCatalog().tools;
     return {
       'remote.status': this.serverPort !== null
         ? `listening on ${this.url}`
@@ -136,36 +160,85 @@ export class RemoteWorld {
   }
 
   /**
-   * First-class Cortico tools for every tool registered by a currently
-   * connected client granted the `tools` scope. Names are
-   * `${toolPrefix}${clientId}_${toolName}`.
+   * Build the current dynamic catalog without recording an audit entry.
+   * Clients entry `tools` lists the raw tool names the client contributes
+   * (empty when the client lacks the `tools` scope).
    */
-  tools() {
-    const out = [];
+  snapshotCatalog() {
+    const tools = [];
+    const toolNames = [];
+    const clients = [];
     const prefix = this.config.toolPrefix;
     for (const record of this.records.values()) {
       if (record.socket?.readyState !== WS_OPEN) continue;
-      if (!record.scopes.has('tools')) continue;
-      for (const tool of record.tools.values()) {
+      const clientTools = [];
+      if (record.scopes.has('tools')) {
         const clientId = record.clientId;
-        const toolName = tool.name;
-        out.push({
-          name: `${prefix}${clientId}_${toolName}`,
-          tags: ['act'],
-          description: tool.description,
-          parameters: tool.parameters,
-          handler: async (args = {}) => this.callRemoteTool(clientId, toolName, args),
-        });
+        for (const tool of record.tools.values()) {
+          const toolName = tool.name;
+          const fullName = `${prefix}${clientId}_${toolName}`;
+          toolNames.push(fullName);
+          clientTools.push(toolName);
+          tools.push({
+            name: fullName,
+            tags: ['act'],
+            description: tool.description,
+            parameters: tool.parameters,
+            handler: async (args = {}, ctx = {}) => this.callRemoteTool(clientId, toolName, args, ctx),
+          });
+        }
       }
+      clients.push({ clientId: record.clientId, scopes: [...record.scopes], tools: clientTools });
     }
-    return out;
+    return { tools, toolNames, clients };
+  }
+
+  /**
+   * First-class Cortico tools for every tool registered by a currently
+   * connected client granted the `tools` scope. Names are
+   * `${toolPrefix}${clientId}_${toolName}`. Every call records a `catalog`
+   * audit snapshot (bounded ring).
+   */
+  tools() {
+    const snapshot = this.snapshotCatalog();
+    this.recordAudit({
+      at: new Date().toISOString(),
+      kind: 'catalog',
+      tools: snapshot.toolNames,
+      clients: snapshot.clients,
+    });
+    return snapshot.tools;
+  }
+
+  // ── Audit trail ───────────────────────────────────────────────────
+
+  recordAudit(entry) {
+    this.audit.push(entry);
+    while (this.audit.length > MAX_AUDIT_ENTRIES) this.audit.shift();
+  }
+
+  recordDenied(clientId, action, requiredScope) {
+    this.recordAudit({
+      at: new Date().toISOString(),
+      kind: 'denied',
+      clientId,
+      action,
+      requiredScope,
+    });
+    this.log.debug?.(`${LABEL} scope denied`, { clientId, action, requiredScope });
+  }
+
+  /** Shallow copy of the bounded audit ring (oldest first). */
+  auditLog() {
+    return this.audit.map(cloneAuditEntry);
   }
 
   webUi(language = 'zh') {
     const isEn = String(language).startsWith('en');
     const connected = [...this.records.values()].filter((record) => record.socket?.readyState === WS_OPEN);
-    const toolCount = this.tools().length;
+    const toolCount = this.snapshotCatalog().tools.length;
     const running = this.server !== null && this.serverPort !== null;
+    const lastAudit = this.audit.length ? this.audit[this.audit.length - 1] : null;
     return {
       label: LABEL,
       lamps: [
@@ -189,6 +262,11 @@ export class RemoteWorld {
         { label: isEn ? 'Port' : '端口', value: this.serverPort ?? this.config.port, tone: running ? 'on' : 'off' },
         { label: isEn ? 'Clients' : '客户端', value: `${connected.length}/${this.config.clients.length}`, tone: connected.length > 0 ? 'on' : 'off' },
         { label: isEn ? 'Tools' : '工具', value: toolCount, tone: toolCount > 0 ? 'on' : 'off' },
+        {
+          label: isEn ? 'Audit' : '审计',
+          value: lastAudit ? `${lastAudit.kind} ${lastAudit.at}` : 'none',
+          tone: lastAudit ? 'on' : 'off',
+        },
       ],
     };
   }
@@ -245,8 +323,9 @@ export class RemoteWorld {
 
     // Every pending tool call must settle as a failed receipt; no caller should hang on stop().
     for (const [clientId, pendingMap] of this.pendingByClient) {
+      const socket = this.records.get(clientId)?.socket;
       for (const entry of pendingMap.values()) {
-        clearTimeout(entry.timer);
+        sendJson(socket, { type: 'tool_cancel', id: entry.id, reason: 'shutdown' });
         entry.resolve({
           text: `Remote World gateway stopped before client "${clientId}" answered tool "${entry.tool}".`,
           failed: true,
@@ -254,12 +333,14 @@ export class RemoteWorld {
       }
     }
     this.pendingByClient.clear();
+    this.pushIdempotencyByClient.clear();
 
     for (const conn of this.conns.values()) {
       if (conn.handshakeTimer) {
         clearTimeout(conn.handshakeTimer);
         conn.handshakeTimer = null;
       }
+      this.clearHeartbeat(conn);
       if (conn.record) this.clearSubscriptions(conn.record);
     }
 
@@ -277,7 +358,7 @@ export class RemoteWorld {
   // ── Connection lifecycle ───────────────────────────────────────────
 
   onConnection(socket) {
-    const conn = { socket, clientId: null, record: null, handshakeTimer: null, pushChain: null };
+    const conn = { socket, clientId: null, record: null, handshakeTimer: null, pushChain: null, heartbeat: null };
     this.conns.set(socket, conn);
     conn.handshakeTimer = setTimeout(() => {
       conn.handshakeTimer = null;
@@ -302,6 +383,7 @@ export class RemoteWorld {
       clearTimeout(conn.handshakeTimer);
       conn.handshakeTimer = null;
     }
+    this.clearHeartbeat(conn);
     this.conns.delete(conn.socket);
     const record = conn.record;
     // A replaced connection must not tear down the record that replaced it.
@@ -388,6 +470,9 @@ export class RemoteWorld {
         case 'ack':
           respond(this.handleClientAck(conn, message));
           return;
+        case 'pong':
+          this.handlePong(conn, message);
+          return;
         default:
           this.sendError(conn.socket, 'bad_message', `Unknown message type: ${message.type}`);
       }
@@ -426,6 +511,8 @@ export class RemoteWorld {
     const tools = new Map();
     if (scopes.has('tools')) {
       for (const tool of parsedTools.tools) tools.set(tool.name, tool);
+    } else if (parsedTools.tools.length > 0) {
+      this.recordDenied(clientId, 'hello.tools', 'tools');
     }
 
     if (conn.handshakeTimer) {
@@ -437,6 +524,8 @@ export class RemoteWorld {
     if (previous) {
       this.clearSubscriptions(previous);
       if (previous.socket && previous.socket !== conn.socket) {
+        const previousConn = this.conns.get(previous.socket);
+        if (previousConn) this.clearHeartbeat(previousConn);
         try { previous.socket.close(4001, 'replaced'); } catch { /* already closed */ }
       }
     }
@@ -460,6 +549,7 @@ export class RemoteWorld {
       scopes: [...scopes],
       actualPort: this.serverPort,
     });
+    this.startHeartbeat(conn);
     this.log.info?.(`${LABEL} client connected`, {
       clientId,
       scopes: [...scopes],
@@ -484,9 +574,62 @@ export class RemoteWorld {
     return null;
   }
 
+  // ── Heartbeat ─────────────────────────────────────────────────────
+
+  /**
+   * After authentication, send `ping { id }` every `heartbeatMs`. If the
+   * previous ping was not answered with `pong { id }` before the next tick,
+   * close the socket with 4009 `heartbeat_timeout` (normal close cleanup;
+   * pending tool calls stay for reconnect). `heartbeatMs: 0` disables pings.
+   */
+  startHeartbeat(conn) {
+    const interval = this.config.heartbeatMs;
+    this.clearHeartbeat(conn);
+    if (!interval) return;
+    const heartbeat = { timer: null, pendingId: null };
+    conn.heartbeat = heartbeat;
+    heartbeat.timer = setInterval(() => {
+      if (conn.heartbeat !== heartbeat) return;
+      const socket = conn.socket;
+      if (socket.readyState !== WS_OPEN || this.records.get(conn.clientId)?.socket !== socket) {
+        this.clearHeartbeat(conn);
+        return;
+      }
+      if (heartbeat.pendingId !== null) {
+        this.clearHeartbeat(conn);
+        this.log.debug?.(`${LABEL} heartbeat timeout`, { clientId: conn.clientId });
+        try { socket.close(HEARTBEAT_CLOSE_CODE, 'heartbeat_timeout'); } catch { /* already closed */ }
+        return;
+      }
+      const id = `ping-${++this.pingSeq}`;
+      heartbeat.pendingId = id;
+      sendJson(socket, { type: 'ping', id });
+    }, interval);
+    heartbeat.timer.unref?.();
+  }
+
+  clearHeartbeat(conn) {
+    const heartbeat = conn?.heartbeat;
+    if (!heartbeat) return;
+    conn.heartbeat = null;
+    if (heartbeat.timer) {
+      clearInterval(heartbeat.timer);
+      heartbeat.timer = null;
+    }
+  }
+
+  handlePong(conn, msg) {
+    const heartbeat = conn.heartbeat;
+    if (!heartbeat) return null;
+    if (typeof msg.id !== 'string' || msg.id.length === 0 || msg.id.length > MAX_ID_LENGTH) return null;
+    // Unknown ping ids and malformed pongs are ignored without error.
+    if (heartbeat.pendingId !== null && msg.id === heartbeat.pendingId) heartbeat.pendingId = null;
+    return null;
+  }
+
   // ── Tool calls ─────────────────────────────────────────────────────
 
-  async callRemoteTool(clientId, toolName, args) {
+  async callRemoteTool(clientId, toolName, args, ctx = {}) {
     const record = this.records.get(clientId);
     if (!record || record.socket?.readyState !== WS_OPEN) {
       return {
@@ -505,6 +648,14 @@ export class RemoteWorld {
       return { text: `Remote tool "${toolName}" arguments exceed ${MAX_ARGS_BYTES} bytes or are not JSON-serializable.`, failed: true };
     }
 
+    const signal = ctx && typeof ctx === 'object' ? ctx.signal : undefined;
+    if (signal?.aborted) {
+      return {
+        text: `Remote tool "${toolName}" on client "${clientId}" was cancelled before it started (aborted).`,
+        failed: true,
+      };
+    }
+
     let pendingMap = this.pendingByClient.get(clientId);
     if (!pendingMap) {
       pendingMap = new Map();
@@ -514,27 +665,67 @@ export class RemoteWorld {
     const deadlineMs = Date.now() + this.config.callTimeoutMs;
 
     return await new Promise((resolve) => {
-      const entry = {
+      let entry;
+      let cleanupAbort = null;
+      let settled = false;
+      const finish = (outcome) => {
+        if (settled) return;
+        settled = true;
+        if (entry?.timer) clearTimeout(entry.timer);
+        if (cleanupAbort) {
+          try { cleanupAbort(); } catch { /* ignore */ }
+          cleanupAbort = null;
+        }
+        resolve(outcome);
+      };
+      const removePending = () => {
+        const current = this.pendingByClient.get(clientId);
+        if (!current || current.get(id) !== entry) return false;
+        current.delete(id);
+        if (current.size === 0) this.pendingByClient.delete(clientId);
+        return true;
+      };
+      const sendCancel = (reason) => {
+        const socket = this.records.get(clientId)?.socket;
+        sendJson(socket, { type: 'tool_cancel', id, reason });
+      };
+
+      entry = {
         id,
         clientId,
         tool: toolName,
         args: safeArgs,
         deadlineMs,
         timer: null,
-        resolve,
+        resolve: finish,
       };
       entry.timer = setTimeout(() => {
-        const current = this.pendingByClient.get(clientId);
-        if (!current || current.get(id) !== entry) return;
-        current.delete(id);
-        if (current.size === 0) this.pendingByClient.delete(clientId);
-        resolve({
-          text: `Remote tool "${toolName}" on client "${clientId}" timed out after ${this.config.callTimeoutMs} ms.`,
+        if (!removePending()) return;
+        sendCancel('timeout');
+        finish({
+          text: `Remote tool "${toolName}" on client "${clientId}" timed out after ${this.config.callTimeoutMs} ms and was cancelled.`,
           failed: true,
         });
       }, this.config.callTimeoutMs);
       entry.timer.unref?.();
+
       pendingMap.set(id, entry);
+      if (signal && typeof signal.addEventListener === 'function') {
+        const onAbort = () => {
+          if (!removePending()) return;
+          sendCancel('aborted');
+          finish({
+            text: `Remote tool "${toolName}" on client "${clientId}" was cancelled (aborted).`,
+            failed: true,
+          });
+        };
+        signal.addEventListener('abort', onAbort, { once: true });
+        cleanupAbort = () => { signal.removeEventListener('abort', onAbort); };
+        if (signal.aborted) {
+          onAbort();
+          return;
+        }
+      }
       // If send fails because the socket just dropped, the pending entry stays
       // alive and is re-sent after the client reconnects (or fails on timeout).
       sendJson(record.socket, {
@@ -550,15 +741,14 @@ export class RemoteWorld {
   handleToolResult(conn, msg) {
     const parsed = validateToolResult(msg);
     if (!parsed.ok) return { ok: false, code: 'bad_message', message: parsed.error };
-    const { id, succeeded, text, error } = parsed.result;
+    const { id, succeeded, text, error, blobs } = parsed.result;
     const pendingMap = this.pendingByClient.get(conn.clientId);
     const entry = pendingMap?.get(id);
     // Duplicate results after completion (or unknown ids) are ignored.
     if (!entry) return null;
     pendingMap.delete(id);
     if (pendingMap.size === 0) this.pendingByClient.delete(conn.clientId);
-    clearTimeout(entry.timer);
-    if (succeeded) entry.resolve({ text });
+    if (succeeded) entry.resolve({ text, ...(blobs?.length ? { blobs } : {}) });
     else entry.resolve({ text: error, failed: true });
     return null;
   }
@@ -585,13 +775,28 @@ export class RemoteWorld {
     if (!record || this.records.get(conn.clientId) !== record) return;
     const ackError = (code, error) => sendJson(conn.socket, { type: 'ack', id: msg.id, ok: false, code, error });
     if (!record.scopes.has('event.push')) {
+      this.recordDenied(conn.clientId, 'push_event', 'event.push');
       ackError('forbidden', 'Client is not granted scope event.push');
+      return;
+    }
+    const keyCheck = validateIdempotencyKey(msg.idempotencyKey);
+    if (!keyCheck.ok) {
+      ackError('bad_message', keyCheck.error);
       return;
     }
     const validated = validateRemoteEvent(msg.event, this.config.eventPrefix);
     if (!validated.ok) {
       ackError('bad_message', validated.error);
       return;
+    }
+    const idempotencyKey = keyCheck.key;
+    if (idempotencyKey !== undefined) {
+      const cached = this.pushIdempotencyByClient.get(conn.clientId)?.get(idempotencyKey);
+      if (cached) {
+        // Duplicate key: same cached cursor, host not called again.
+        sendJson(conn.socket, { type: 'ack', id: msg.id, ok: true, cursor: cached.cursor });
+        return;
+      }
     }
     if (!this.host || typeof this.host.pushEvent !== 'function') {
       ackError('unavailable', 'Cortico host does not expose pushEvent');
@@ -608,7 +813,20 @@ export class RemoteWorld {
         text: event.text,
         ...(event.meta !== undefined ? { meta: event.meta } : {}),
         ...(event.tags !== undefined ? { tags: event.tags } : {}),
+        ...(event.blobs !== undefined ? { blobs: event.blobs } : {}),
       });
+      if (idempotencyKey !== undefined) {
+        let cache = this.pushIdempotencyByClient.get(conn.clientId);
+        if (!cache) {
+          cache = new Map();
+          this.pushIdempotencyByClient.set(conn.clientId, cache);
+        }
+        cache.set(idempotencyKey, { cursor: envelope?.cursor });
+        while (cache.size > MAX_PUSH_IDEMPOTENCY_ENTRIES) {
+          const oldest = cache.keys().next().value;
+          cache.delete(oldest);
+        }
+      }
       sendJson(conn.socket, { type: 'ack', id: msg.id, ok: true, cursor: envelope?.cursor });
     } catch (error) {
       ackError('failed', errorMessage(error));
@@ -626,7 +844,10 @@ export class RemoteWorld {
       sendJson(conn.socket, { type: 'ack', id: msg.id, ok: false, code, error });
       return null;
     };
-    if (!record.scopes.has('event.read')) return ackError('forbidden', 'Client is not granted scope event.read');
+    if (!record.scopes.has('event.read')) {
+      this.recordDenied(conn.clientId, 'subscribe', 'event.read');
+      return ackError('forbidden', 'Client is not granted scope event.read');
+    }
 
     let cursor;
     if (msg.cursor !== undefined) {

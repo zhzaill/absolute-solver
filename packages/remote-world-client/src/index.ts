@@ -2,6 +2,7 @@ export { RemoteWorldClient, PROTOCOL_VERSION } from './client.js';
 export { RemoteWorldError } from './types.js';
 export type {
   PushEventReceipt,
+  RemoteBlobInput,
   RemoteEventFilter,
   RemoteEventListener,
   RemoteScope,
@@ -10,6 +11,7 @@ export type {
   RemoteToolDeclaration,
   RemoteToolHandler,
   RemoteToolResult,
+  RemoteToolResultObject,
   RemoteWorldClientOptions,
   RemoteWorldEvent,
   RemoteWorldEventInput,

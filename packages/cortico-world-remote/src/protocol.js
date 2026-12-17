@@ -4,7 +4,9 @@
  */
 
 export const PROTOCOL_VERSION = 1;
-export const MAX_PAYLOAD_BYTES = 1024 * 1024;
+// A message may carry up to 2 MiB of decoded blobs (~2.67 MiB base64) plus
+// JSON overhead, so the frame cap is larger than the blob budget.
+export const MAX_PAYLOAD_BYTES = 4 * 1024 * 1024;
 export const HELLO_TIMEOUT_MS = 10_000;
 export const MAX_ID_LENGTH = 120;
 export const MAX_LABEL_LENGTH = 120;
@@ -21,8 +23,18 @@ export const MAX_SUBSCRIPTIONS = 16;
 export const MAX_SUBSCRIPTION_ID_LENGTH = 120;
 export const POLL_BATCH_LIMIT = 200;
 
+export const MAX_BLOBS_PER_MESSAGE = 8;
+export const MAX_BLOB_BYTES = 1024 * 1024;
+export const MAX_BLOBS_TOTAL_BYTES = 2 * 1024 * 1024;
+export const MAX_BLOB_MIME_LENGTH = 200;
+export const MAX_BLOB_NAME_LENGTH = 200;
+export const MAX_BLOB_FALLBACK_CHARS = 4000;
+export const MAX_IDEMPOTENCY_KEY_LENGTH = 120;
+
 export const TOOL_NAME_RE = /^[a-zA-Z0-9_]+$/;
 export const EVENT_TAGS = Object.freeze(['snapshot', 'speak']);
+export const MIME_RE = /^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*\/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*$/;
+const BASE64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
 
 export function isPlainObject(value) {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -30,6 +42,85 @@ export function isPlainObject(value) {
 
 export function errorMessage(error) {
   return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * Strict-enough base64 check: standard alphabet only, length multiple of 4,
+ * padding only at the end. Returns the decoded byte length or null when invalid.
+ */
+export function base64DecodedLength(value) {
+  if (typeof value !== 'string' || value.length % 4 !== 0) return null;
+  if (!BASE64_RE.test(value)) return null;
+  const padding = value.endsWith('==') ? 2 : value.endsWith('=') ? 1 : 0;
+  return (value.length / 4) * 3 - padding;
+}
+
+/**
+ * Validate an optional `blobs` array in the wire format
+ * `{ mime, dataBase64, name?, fallbackText? }` and convert it to Cortico API 6
+ * BlobInput objects `{ bytes: Buffer, mime, name?, fallbackText }`.
+ * Caps: <= 8 blobs, each <= 1 MiB decoded, total <= 2 MiB decoded per message.
+ * fallbackText defaults to `name || mime`.
+ */
+export function validateBlobs(rawBlobs, field = 'blobs') {
+  if (rawBlobs === undefined) return { ok: true, blobs: undefined };
+  if (!Array.isArray(rawBlobs)) {
+    return { ok: false, error: `${field} must be an array of at most ${MAX_BLOBS_PER_MESSAGE} blobs` };
+  }
+  if (rawBlobs.length > MAX_BLOBS_PER_MESSAGE) {
+    return { ok: false, error: `${field} supports at most ${MAX_BLOBS_PER_MESSAGE} blobs` };
+  }
+  const out = [];
+  let total = 0;
+  for (const [index, raw] of rawBlobs.entries()) {
+    const path = `${field}[${index}]`;
+    if (!isPlainObject(raw)) return { ok: false, error: `${path} must be an object` };
+    for (const key of Object.keys(raw)) {
+      if (key !== 'mime' && key !== 'dataBase64' && key !== 'name' && key !== 'fallbackText') {
+        return { ok: false, error: `${path}.${key} is not a supported blob field` };
+      }
+    }
+    const { mime, dataBase64, name, fallbackText } = raw;
+    if (typeof mime !== 'string' || mime.length > MAX_BLOB_MIME_LENGTH || !MIME_RE.test(mime)) {
+      return { ok: false, error: `${path}.mime must be a "type/subtype" string of at most ${MAX_BLOB_MIME_LENGTH} characters` };
+    }
+    if (typeof dataBase64 !== 'string') {
+      return { ok: false, error: `${path}.dataBase64 must be a base64 string` };
+    }
+    const decodedLength = base64DecodedLength(dataBase64);
+    if (decodedLength === null) {
+      return { ok: false, error: `${path}.dataBase64 is not valid base64` };
+    }
+    if (decodedLength > MAX_BLOB_BYTES) {
+      return { ok: false, error: `${path} exceeds ${MAX_BLOB_BYTES} bytes decoded` };
+    }
+    total += decodedLength;
+    if (total > MAX_BLOBS_TOTAL_BYTES) {
+      return { ok: false, error: `${field} exceeds ${MAX_BLOBS_TOTAL_BYTES} bytes decoded in total` };
+    }
+    if (name !== undefined && (typeof name !== 'string' || name.length === 0 || name.length > MAX_BLOB_NAME_LENGTH)) {
+      return { ok: false, error: `${path}.name must be a non-empty string of at most ${MAX_BLOB_NAME_LENGTH} characters` };
+    }
+    if (fallbackText !== undefined && (typeof fallbackText !== 'string' || fallbackText.length === 0 || fallbackText.length > MAX_BLOB_FALLBACK_CHARS)) {
+      return { ok: false, error: `${path}.fallbackText must be a non-empty string of at most ${MAX_BLOB_FALLBACK_CHARS} characters` };
+    }
+    out.push({
+      bytes: Buffer.from(dataBase64, 'base64'),
+      mime,
+      ...(name !== undefined ? { name } : {}),
+      fallbackText: fallbackText !== undefined ? fallbackText : (name !== undefined ? name : mime),
+    });
+  }
+  return { ok: true, blobs: out };
+}
+
+/** Validate an optional `push_event.idempotencyKey` (non-empty string, <= 120 chars). */
+export function validateIdempotencyKey(value) {
+  if (value === undefined) return { ok: true, key: undefined };
+  if (typeof value !== 'string' || value.length === 0 || value.length > MAX_IDEMPOTENCY_KEY_LENGTH) {
+    return { ok: false, error: `push_event.idempotencyKey must be a non-empty string of at most ${MAX_IDEMPOTENCY_KEY_LENGTH} characters` };
+  }
+  return { ok: true, key: value };
 }
 
 /**
@@ -86,7 +177,7 @@ export function validateHelloTools(value) {
  */
 export function validateRemoteEvent(raw, eventPrefix) {
   if (!isPlainObject(raw)) return { ok: false, error: 'event must be an object' };
-  const { type, text, meta: rawMeta, tags: rawTags } = raw;
+  const { type, text, meta: rawMeta, tags: rawTags, blobs: rawBlobs } = raw;
   if (typeof type !== 'string' || type.length === 0 || type.length > 200) {
     return { ok: false, error: 'event.type must be a non-empty string of at most 200 characters' };
   }
@@ -125,6 +216,10 @@ export function validateRemoteEvent(raw, eventPrefix) {
     if (rawTags.length) tags = [...rawTags];
   }
 
+  const parsedBlobs = validateBlobs(rawBlobs, 'event.blobs');
+  if (!parsedBlobs.ok) return { ok: false, error: parsedBlobs.error };
+  const blobs = parsedBlobs.blobs && parsedBlobs.blobs.length ? parsedBlobs.blobs : undefined;
+
   return {
     ok: true,
     event: {
@@ -132,6 +227,7 @@ export function validateRemoteEvent(raw, eventPrefix) {
       text,
       ...(meta !== undefined ? { meta } : {}),
       ...(tags !== undefined ? { tags } : {}),
+      ...(blobs !== undefined ? { blobs } : {}),
     },
   };
 }
@@ -186,10 +282,12 @@ export function serializeStoredEvent(event) {
 
 /**
  * Validate a `tool_result` frame.
- * Returns { ok: true, result: { id, succeeded, text?, error? } } or { ok: false, error }.
+ * Returns `{ ok: true, result: { id, succeeded, text?, error?, blobs? } }`
+ * where `blobs` are BlobInput objects (only on successful results) or
+ * `{ ok: false, error }`. Blobs on failed results are ignored.
  */
 export function validateToolResult(message) {
-  const { id, ok, text, error } = message;
+  const { id, ok, text, error, blobs } = message;
   if (typeof id !== 'string' || id.length === 0 || id.length > 200) {
     return { ok: false, error: 'tool_result.id must be a non-empty string of at most 200 characters' };
   }
@@ -199,7 +297,17 @@ export function validateToolResult(message) {
     if (typeof text === 'string' && text.length > MAX_RESULT_CHARS) {
       return { ok: false, error: `tool_result.text exceeds ${MAX_RESULT_CHARS} characters` };
     }
-    return { ok: true, result: { id, succeeded: true, text: typeof text === 'string' ? text : '' } };
+    const parsedBlobs = validateBlobs(blobs, 'tool_result.blobs');
+    if (!parsedBlobs.ok) return { ok: false, error: parsedBlobs.error };
+    return {
+      ok: true,
+      result: {
+        id,
+        succeeded: true,
+        text: typeof text === 'string' ? text : '',
+        ...(parsedBlobs.blobs && parsedBlobs.blobs.length ? { blobs: parsedBlobs.blobs } : {}),
+      },
+    };
   }
   if (error !== undefined && typeof error !== 'string') return { ok: false, error: 'tool_result.error must be a string' };
   if (typeof error === 'string' && error.length > MAX_ERROR_CHARS) {
