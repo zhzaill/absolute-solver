@@ -1,0 +1,25 @@
+{
+  "name": "remote-world-client",
+  "version": "0.1.0",
+  "description": "Zero-dependency TypeScript client SDK for the Cortico Remote World gateway protocol v0 (WebSocket).",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": ["dist", "src", "README.md"],
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "node --test test/*.test.mjs"
+  },
+  "keywords": ["cortico", "remote-world", "websocket", "sdk", "typescript"],
+  "devDependencies": {
+    "typescript": "^5.7.0"
+  }
+}

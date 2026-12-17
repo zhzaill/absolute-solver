@@ -1,0 +1,29 @@
+{
+  "name": "cortico-world-remote",
+  "version": "0.1.0",
+  "description": "Remote World gateway for Cortico API 6: external apps and devices register first-class tools and exchange events over a WebSocket protocol.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./protocol": "./src/protocol.js",
+    "./config": "./src/config.js"
+  },
+  "files": ["src", "README.md"],
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "keywords": ["cortico-world", "cortico", "remote-world", "websocket"],
+  "cortico": {
+    "kind": "world",
+    "api": 6,
+    "displayName": "Remote World",
+    "tags": ["remote"]
+  },
+  "publishConfig": { "access": "public" }
+}

@@ -1,0 +1,773 @@
+/**
+ * Remote World gateway (Cortico API 6).
+ *
+ * External apps/devices connect over WebSocket, authenticate with a clientId +
+ * token from `worlds.remote.clients`, register tools in `hello`, push events
+ * through `host.pushEvent`, and subscribe to `host.store` ranges.
+ *
+ * Tool calls are owned by the gateway (`tool_call` frames with ids) so they
+ * survive a client reconnect: pending calls are re-sent after the next welcome
+ * with the same id and only fail on timeout, explicit failure, or gateway stop.
+ */
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
+import { WebSocketServer } from 'ws';
+import { LABEL, ID, resolveConfig } from './config.js';
+import {
+  HELLO_TIMEOUT_MS,
+  MAX_ARGS_BYTES,
+  MAX_ID_LENGTH,
+  MAX_LABEL_LENGTH,
+  MAX_PAYLOAD_BYTES,
+  MAX_SUBSCRIPTIONS,
+  POLL_BATCH_LIMIT,
+  PROTOCOL_VERSION,
+  TOOL_NAME_RE,
+  errorMessage,
+  isPlainObject,
+  matchesFilter,
+  serializeStoredEvent,
+  validateFilter,
+  validateHelloTools,
+  validateRemoteEvent,
+  validateToolResult,
+} from './protocol.js';
+
+const WS_OPEN = 1;
+const NOOP_LOG = { trace() {}, debug() {}, info() {}, warn() {}, error() {} };
+
+function sendJson(socket, message) {
+  if (!socket || socket.readyState !== WS_OPEN) return false;
+  try {
+    socket.send(JSON.stringify(message));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function tokenDigest(value) {
+  return createHash('sha256').update(String(value), 'utf8').digest();
+}
+
+/** Length-independent comparison so token checks do not leak token length. */
+function tokensEqual(expected, actual) {
+  return timingSafeEqual(tokenDigest(expected), tokenDigest(actual));
+}
+
+async function closeServer(server) {
+  if (!server) return;
+  await new Promise((resolve) => {
+    let done = false;
+    let timer;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve();
+    };
+    timer = setTimeout(() => {
+      // Peers that never replied to close are terminated so stop() cannot hang.
+      for (const socket of server.clients || []) {
+        try { socket.terminate?.(); } catch { /* peer already closed */ }
+      }
+      finish();
+    }, 1500);
+    timer.unref?.();
+    try { server.close(finish); } catch { finish(); }
+  });
+}
+
+function formatHostForUrl(bind) {
+  if (bind === '0.0.0.0' || bind === '::' || bind === '') return '127.0.0.1';
+  return bind.includes(':') ? `[${bind}]` : bind;
+}
+
+export class RemoteWorld {
+  id = ID;
+  label = LABEL;
+
+  constructor(ctx = {}) {
+    this.ctx = ctx && typeof ctx === 'object' ? ctx : {};
+    this.config = resolveConfig(this.ctx.cfg);
+    this.host = null;
+    this.server = null;
+    this.serverPort = null;
+    this.lastError = null;
+    /** clientId -> currently authenticated connection record */
+    this.records = new Map();
+    /** socket -> transport-level connection state (handshake, record, push chain) */
+    this.conns = new Map();
+    /** clientId -> Map(callId -> pending tool call); survives reconnect */
+    this.pendingByClient = new Map();
+    this.callSeq = 0;
+  }
+
+  /** Actual bound port (useful when configured with port 0). Null before start/after stop. */
+  get port() {
+    return this.serverPort;
+  }
+
+  /** WebSocket URL for the bound port, or null when not started. */
+  get url() {
+    if (this.serverPort === null || this.serverPort === undefined) return null;
+    return `ws://${formatHostForUrl(this.config.bind)}:${this.serverPort}`;
+  }
+
+  get log() {
+    return this.host?.log || NOOP_LOG;
+  }
+
+  // ── Cortico World contract ─────────────────────────────────────────
+
+  envPromptVars() {
+    const connected = [...this.records.values()].filter((record) => record.socket?.readyState === WS_OPEN);
+    const tools = this.tools();
+    return {
+      'remote.status': this.serverPort !== null
+        ? `listening on ${this.url}`
+        : this.lastError || 'not started',
+      'remote.clients': connected.length
+        ? connected.map((record) => `${record.clientId} (${[...record.scopes].join(', ') || 'no scopes'})`).join(', ')
+        : 'no remote clients connected',
+      'remote.tools': tools.length
+        ? `${tools.length} remote tool(s): ${tools.map((tool) => tool.name).join(', ')}`
+        : 'no remote tools exposed',
+    };
+  }
+
+  /**
+   * First-class Cortico tools for every tool registered by a currently
+   * connected client granted the `tools` scope. Names are
+   * `${toolPrefix}${clientId}_${toolName}`.
+   */
+  tools() {
+    const out = [];
+    const prefix = this.config.toolPrefix;
+    for (const record of this.records.values()) {
+      if (record.socket?.readyState !== WS_OPEN) continue;
+      if (!record.scopes.has('tools')) continue;
+      for (const tool of record.tools.values()) {
+        const clientId = record.clientId;
+        const toolName = tool.name;
+        out.push({
+          name: `${prefix}${clientId}_${toolName}`,
+          tags: ['act'],
+          description: tool.description,
+          parameters: tool.parameters,
+          handler: async (args = {}) => this.callRemoteTool(clientId, toolName, args),
+        });
+      }
+    }
+    return out;
+  }
+
+  webUi(language = 'zh') {
+    const isEn = String(language).startsWith('en');
+    const connected = [...this.records.values()].filter((record) => record.socket?.readyState === WS_OPEN);
+    const toolCount = this.tools().length;
+    const running = this.server !== null && this.serverPort !== null;
+    return {
+      label: LABEL,
+      lamps: [
+        {
+          label: isEn ? 'Server' : '服务端',
+          state: running ? 'online' : this.lastError ? 'error' : 'offline',
+          hint: this.lastError || (running ? this.url : 'not started'),
+        },
+        {
+          label: isEn ? 'Clients' : '客户端',
+          state: connected.length > 0 ? 'online' : 'offline',
+          hint: `${connected.length}/${this.config.clients.length}`,
+        },
+        {
+          label: isEn ? 'Tools' : '工具',
+          state: toolCount > 0 ? 'online' : 'offline',
+          hint: String(toolCount),
+        },
+      ],
+      badges: [
+        { label: isEn ? 'Port' : '端口', value: this.serverPort ?? this.config.port, tone: running ? 'on' : 'off' },
+        { label: isEn ? 'Clients' : '客户端', value: `${connected.length}/${this.config.clients.length}`, tone: connected.length > 0 ? 'on' : 'off' },
+        { label: isEn ? 'Tools' : '工具', value: toolCount, tone: toolCount > 0 ? 'on' : 'off' },
+      ],
+    };
+  }
+
+  async start(host = {}) {
+    if (this.server) throw new Error(`${LABEL} is already running`);
+    this.config = resolveConfig(this.ctx.cfg);
+    this.host = host && typeof host === 'object' ? host : {};
+    this.lastError = null;
+    const { bind, port } = this.config;
+    const server = new WebSocketServer({
+      host: bind,
+      port,
+      maxPayload: MAX_PAYLOAD_BYTES,
+      clientTracking: true,
+    });
+    this.server = server;
+    server.on('connection', (socket) => { this.onConnection(socket); });
+    server.on('error', (error) => {
+      this.lastError = errorMessage(error);
+      this.log.warn?.(`${LABEL} server error`, { error: this.lastError });
+    });
+    try {
+      await new Promise((resolve, reject) => {
+        const onListening = () => {
+          server.off('error', onError);
+          resolve();
+        };
+        const onError = (error) => {
+          server.off('listening', onListening);
+          reject(error);
+        };
+        server.once('listening', onListening);
+        server.once('error', onError);
+      });
+    } catch (error) {
+      this.lastError = errorMessage(error);
+      await this.stop();
+      throw error;
+    }
+    const address = typeof server.address === 'function' ? server.address() : null;
+    this.serverPort = address && typeof address === 'object' ? address.port : port;
+    this.log.info?.(`${LABEL} gateway listening`, {
+      bind,
+      port: this.serverPort,
+      clients: this.config.clients.length,
+    });
+  }
+
+  async stop() {
+    const server = this.server;
+    this.server = null;
+    this.serverPort = null;
+
+    // Every pending tool call must settle as a failed receipt; no caller should hang on stop().
+    for (const [clientId, pendingMap] of this.pendingByClient) {
+      for (const entry of pendingMap.values()) {
+        clearTimeout(entry.timer);
+        entry.resolve({
+          text: `Remote World gateway stopped before client "${clientId}" answered tool "${entry.tool}".`,
+          failed: true,
+        });
+      }
+    }
+    this.pendingByClient.clear();
+
+    for (const conn of this.conns.values()) {
+      if (conn.handshakeTimer) {
+        clearTimeout(conn.handshakeTimer);
+        conn.handshakeTimer = null;
+      }
+      if (conn.record) this.clearSubscriptions(conn.record);
+    }
+
+    if (server) {
+      for (const socket of server.clients || []) {
+        try { socket.close(1001, 'gateway_stopped'); } catch { /* already closed */ }
+      }
+      await closeServer(server);
+    }
+    this.records.clear();
+    this.conns.clear();
+    this.host = null;
+  }
+
+  // ── Connection lifecycle ───────────────────────────────────────────
+
+  onConnection(socket) {
+    const conn = { socket, clientId: null, record: null, handshakeTimer: null, pushChain: null };
+    this.conns.set(socket, conn);
+    conn.handshakeTimer = setTimeout(() => {
+      conn.handshakeTimer = null;
+      if (conn.clientId || socket.readyState !== WS_OPEN) return;
+      sendJson(socket, {
+        type: 'error',
+        code: 'handshake_timeout',
+        message: `No hello received within ${HELLO_TIMEOUT_MS} ms`,
+      });
+      try { socket.close(4008, 'handshake_timeout'); } catch { /* already closed */ }
+    }, HELLO_TIMEOUT_MS);
+    conn.handshakeTimer.unref?.();
+    socket.on('message', (data, isBinary) => { this.onSocketMessage(conn, data, isBinary); });
+    socket.on('close', () => { this.onSocketClose(conn); });
+    socket.on('error', (error) => {
+      this.log.debug?.(`${LABEL} client socket error`, { error: errorMessage(error) });
+    });
+  }
+
+  onSocketClose(conn) {
+    if (conn.handshakeTimer) {
+      clearTimeout(conn.handshakeTimer);
+      conn.handshakeTimer = null;
+    }
+    this.conns.delete(conn.socket);
+    const record = conn.record;
+    // A replaced connection must not tear down the record that replaced it.
+    if (record && conn.clientId && this.records.get(conn.clientId) === record) {
+      record.socket = null;
+      this.clearSubscriptions(record);
+      this.records.delete(conn.clientId);
+      this.log.debug?.(`${LABEL} client disconnected`, { clientId: conn.clientId });
+    }
+  }
+
+  sendError(socket, code, message, id) {
+    sendJson(socket, {
+      type: 'error',
+      ...(typeof id === 'string' && id.length > 0 ? { id } : {}),
+      code,
+      message,
+    });
+  }
+
+  // ── Message dispatch ───────────────────────────────────────────────
+
+  onSocketMessage(conn, data, isBinary) {
+    if (isBinary) {
+      this.sendError(conn.socket, 'bad_message', 'Binary frames are not supported');
+      return;
+    }
+    let text;
+    try {
+      text = typeof data === 'string' ? data : Buffer.from(data).toString('utf8');
+    } catch {
+      text = '';
+    }
+    let message;
+    try {
+      message = JSON.parse(text);
+    } catch {
+      this.sendError(conn.socket, 'bad_message', 'Message is not valid JSON');
+      return;
+    }
+    if (!isPlainObject(message) || typeof message.type !== 'string') {
+      this.sendError(conn.socket, 'bad_message', 'Message must be a JSON object with a string type');
+      return;
+    }
+
+    const respond = (result) => {
+      if (!result || result.ok !== false) return;
+      const id = typeof message.id === 'string' ? message.id : undefined;
+      this.sendError(conn.socket, result.code || 'bad_message', result.message || 'Malformed message', id);
+      if (result.close) {
+        try { conn.socket.close(result.closeCode || 4000, result.code || 'bad_message'); } catch { /* already closed */ }
+      }
+    };
+
+    try {
+      if (!conn.clientId) {
+        if (message.type !== 'hello') {
+          this.sendError(conn.socket, 'bad_message', 'Expected hello before other messages');
+          return;
+        }
+        respond(this.handleHello(conn, message));
+        return;
+      }
+      const record = conn.record;
+      // Ignore frames from a connection that has already been replaced.
+      if (!record || this.records.get(conn.clientId) !== record) return;
+
+      switch (message.type) {
+        case 'hello':
+          this.sendError(conn.socket, 'bad_message', 'Already authenticated');
+          return;
+        case 'tool_result':
+          respond(this.handleToolResult(conn, message));
+          return;
+        case 'push_event':
+          this.queuePushEvent(conn, message);
+          return;
+        case 'subscribe':
+          respond(this.handleSubscribe(conn, message));
+          return;
+        case 'unsubscribe':
+          respond(this.handleUnsubscribe(conn, message));
+          return;
+        case 'ack':
+          respond(this.handleClientAck(conn, message));
+          return;
+        default:
+          this.sendError(conn.socket, 'bad_message', `Unknown message type: ${message.type}`);
+      }
+    } catch (error) {
+      this.log.warn?.(`${LABEL} message handling failed`, { type: message.type, error: errorMessage(error) });
+      this.sendError(conn.socket, 'bad_message', 'Malformed message');
+    }
+  }
+
+  // ── hello ──────────────────────────────────────────────────────────
+
+  handleHello(conn, msg) {
+    const fail = (code, message, closeCode = 4000) => ({ ok: false, code, message, close: true, closeCode });
+    if (msg.protocol !== PROTOCOL_VERSION) {
+      return fail('unsupported_protocol', `Unsupported protocol version: ${String(msg.protocol)}`, 4002);
+    }
+    const clientId = msg.clientId;
+    if (typeof clientId !== 'string' || clientId.length > 64 || !TOOL_NAME_RE.test(clientId)) {
+      return fail('bad_message', 'hello.clientId must match ^[a-zA-Z0-9_]+$ and be at most 64 characters');
+    }
+    if (typeof msg.token !== 'string' || msg.token.length === 0 || msg.token.length > 512) {
+      return fail('unauthorized', 'Unknown clientId or invalid token', 4003);
+    }
+    const configured = this.config.clients.find((client) => client.clientId === clientId);
+    if (!configured || !tokensEqual(configured.token, msg.token)) {
+      return fail('unauthorized', 'Unknown clientId or invalid token', 4003);
+    }
+    if (msg.label !== undefined && (typeof msg.label !== 'string' || msg.label.length > MAX_LABEL_LENGTH)) {
+      return fail('bad_message', `hello.label must be a string of at most ${MAX_LABEL_LENGTH} characters`);
+    }
+    const parsedTools = validateHelloTools(msg.tools);
+    if (!parsedTools.ok) return fail(parsedTools.code, parsedTools.message);
+
+    const scopes = new Set(configured.scopes);
+    // Tools are only exposed with the `tools` scope; otherwise the declaration is ignored.
+    const tools = new Map();
+    if (scopes.has('tools')) {
+      for (const tool of parsedTools.tools) tools.set(tool.name, tool);
+    }
+
+    if (conn.handshakeTimer) {
+      clearTimeout(conn.handshakeTimer);
+      conn.handshakeTimer = null;
+    }
+
+    const previous = this.records.get(clientId);
+    if (previous) {
+      this.clearSubscriptions(previous);
+      if (previous.socket && previous.socket !== conn.socket) {
+        try { previous.socket.close(4001, 'replaced'); } catch { /* already closed */ }
+      }
+    }
+
+    const record = {
+      clientId,
+      scopes,
+      tools,
+      socket: conn.socket,
+      label: typeof msg.label === 'string' ? msg.label : '',
+      subscriptions: new Map(),
+    };
+    conn.clientId = clientId;
+    conn.record = record;
+    this.records.set(clientId, record);
+
+    sendJson(conn.socket, {
+      type: 'welcome',
+      protocol: PROTOCOL_VERSION,
+      clientId,
+      scopes: [...scopes],
+      actualPort: this.serverPort,
+    });
+    this.log.info?.(`${LABEL} client connected`, {
+      clientId,
+      scopes: [...scopes],
+      tools: tools.size,
+      replaced: Boolean(previous),
+    });
+
+    // Re-send every still-pending tool call with the same id so the client can
+    // reconcile without re-executing side effects.
+    const pending = this.pendingByClient.get(clientId);
+    if (pending) {
+      for (const entry of pending.values()) {
+        sendJson(conn.socket, {
+          type: 'tool_call',
+          id: entry.id,
+          tool: entry.tool,
+          args: entry.args,
+          deadlineMs: entry.deadlineMs,
+        });
+      }
+    }
+    return null;
+  }
+
+  // ── Tool calls ─────────────────────────────────────────────────────
+
+  async callRemoteTool(clientId, toolName, args) {
+    const record = this.records.get(clientId);
+    if (!record || record.socket?.readyState !== WS_OPEN) {
+      return {
+        text: `Remote World client "${clientId}" is offline; tool "${toolName}" was not called.`,
+        failed: true,
+      };
+    }
+    const safeArgs = isPlainObject(args) ? args : {};
+    let serializedArgs;
+    try {
+      serializedArgs = JSON.stringify(safeArgs);
+    } catch {
+      return { text: `Remote tool "${toolName}" arguments are not JSON-serializable.`, failed: true };
+    }
+    if (typeof serializedArgs !== 'string' || Buffer.byteLength(serializedArgs, 'utf8') > MAX_ARGS_BYTES) {
+      return { text: `Remote tool "${toolName}" arguments exceed ${MAX_ARGS_BYTES} bytes or are not JSON-serializable.`, failed: true };
+    }
+
+    let pendingMap = this.pendingByClient.get(clientId);
+    if (!pendingMap) {
+      pendingMap = new Map();
+      this.pendingByClient.set(clientId, pendingMap);
+    }
+    const id = `call-${++this.callSeq}-${randomUUID().slice(0, 8)}`;
+    const deadlineMs = Date.now() + this.config.callTimeoutMs;
+
+    return await new Promise((resolve) => {
+      const entry = {
+        id,
+        clientId,
+        tool: toolName,
+        args: safeArgs,
+        deadlineMs,
+        timer: null,
+        resolve,
+      };
+      entry.timer = setTimeout(() => {
+        const current = this.pendingByClient.get(clientId);
+        if (!current || current.get(id) !== entry) return;
+        current.delete(id);
+        if (current.size === 0) this.pendingByClient.delete(clientId);
+        resolve({
+          text: `Remote tool "${toolName}" on client "${clientId}" timed out after ${this.config.callTimeoutMs} ms.`,
+          failed: true,
+        });
+      }, this.config.callTimeoutMs);
+      entry.timer.unref?.();
+      pendingMap.set(id, entry);
+      // If send fails because the socket just dropped, the pending entry stays
+      // alive and is re-sent after the client reconnects (or fails on timeout).
+      sendJson(record.socket, {
+        type: 'tool_call',
+        id,
+        tool: toolName,
+        args: safeArgs,
+        deadlineMs,
+      });
+    });
+  }
+
+  handleToolResult(conn, msg) {
+    const parsed = validateToolResult(msg);
+    if (!parsed.ok) return { ok: false, code: 'bad_message', message: parsed.error };
+    const { id, succeeded, text, error } = parsed.result;
+    const pendingMap = this.pendingByClient.get(conn.clientId);
+    const entry = pendingMap?.get(id);
+    // Duplicate results after completion (or unknown ids) are ignored.
+    if (!entry) return null;
+    pendingMap.delete(id);
+    if (pendingMap.size === 0) this.pendingByClient.delete(conn.clientId);
+    clearTimeout(entry.timer);
+    if (succeeded) entry.resolve({ text });
+    else entry.resolve({ text: error, failed: true });
+    return null;
+  }
+
+  // ── push_event ─────────────────────────────────────────────────────
+
+  queuePushEvent(conn, msg) {
+    if (typeof msg.id !== 'string' || msg.id.length === 0 || msg.id.length > MAX_ID_LENGTH) {
+      this.sendError(conn.socket, 'bad_message', `push_event.id must be a non-empty string of at most ${MAX_ID_LENGTH} characters`, typeof msg.id === 'string' ? msg.id : undefined);
+      return;
+    }
+    // Serialize per connection so cursor assignment follows the client's send order.
+    const previous = conn.pushChain || Promise.resolve();
+    conn.pushChain = previous
+      .then(() => this.handlePushEvent(conn, msg))
+      .catch((error) => {
+        this.log.warn?.(`${LABEL} push_event failed`, { error: errorMessage(error) });
+        sendJson(conn.socket, { type: 'ack', id: msg.id, ok: false, code: 'failed', error: errorMessage(error) });
+      });
+  }
+
+  async handlePushEvent(conn, msg) {
+    const record = conn.record;
+    if (!record || this.records.get(conn.clientId) !== record) return;
+    const ackError = (code, error) => sendJson(conn.socket, { type: 'ack', id: msg.id, ok: false, code, error });
+    if (!record.scopes.has('event.push')) {
+      ackError('forbidden', 'Client is not granted scope event.push');
+      return;
+    }
+    const validated = validateRemoteEvent(msg.event, this.config.eventPrefix);
+    if (!validated.ok) {
+      ackError('bad_message', validated.error);
+      return;
+    }
+    if (!this.host || typeof this.host.pushEvent !== 'function') {
+      ackError('unavailable', 'Cortico host does not expose pushEvent');
+      return;
+    }
+    try {
+      const event = validated.event;
+      // origin and delivery trigger are left to the host defaults:
+      // origin defaults to external and trigger to the host's external-event default.
+      const envelope = await this.host.pushEvent({
+        type: event.type,
+        ts: new Date().toISOString(),
+        source: this.id,
+        text: event.text,
+        ...(event.meta !== undefined ? { meta: event.meta } : {}),
+        ...(event.tags !== undefined ? { tags: event.tags } : {}),
+      });
+      sendJson(conn.socket, { type: 'ack', id: msg.id, ok: true, cursor: envelope?.cursor });
+    } catch (error) {
+      ackError('failed', errorMessage(error));
+    }
+  }
+
+  // ── subscribe / polling ────────────────────────────────────────────
+
+  handleSubscribe(conn, msg) {
+    const record = conn.record;
+    if (typeof msg.id !== 'string' || msg.id.length === 0 || msg.id.length > MAX_ID_LENGTH) {
+      return { ok: false, code: 'bad_message', message: `subscribe.id must be a non-empty string of at most ${MAX_ID_LENGTH} characters` };
+    }
+    const ackError = (code, error) => {
+      sendJson(conn.socket, { type: 'ack', id: msg.id, ok: false, code, error });
+      return null;
+    };
+    if (!record.scopes.has('event.read')) return ackError('forbidden', 'Client is not granted scope event.read');
+
+    let cursor;
+    if (msg.cursor !== undefined) {
+      if (!Number.isInteger(msg.cursor) || msg.cursor < 0) return ackError('bad_message', 'subscribe.cursor must be a non-negative integer');
+      cursor = msg.cursor;
+    }
+    const parsedFilter = validateFilter(msg.filter);
+    if (!parsedFilter.ok) return ackError('bad_message', parsedFilter.error);
+
+    // Re-subscribing with an existing id replaces the previous subscription.
+    const existing = record.subscriptions.get(msg.id);
+    if (existing) {
+      this.stopSubscription(existing);
+      record.subscriptions.delete(msg.id);
+    }
+    if (record.subscriptions.size >= MAX_SUBSCRIPTIONS) {
+      return ackError('bad_message', `At most ${MAX_SUBSCRIPTIONS} subscriptions per connection`);
+    }
+    const store = this.host?.store;
+    if (!store || typeof store.latestCursor !== 'function' || typeof store.range !== 'function') {
+      return ackError('unavailable', 'Cortico host does not expose an event store');
+    }
+    let scanCursor;
+    if (cursor !== undefined) {
+      scanCursor = cursor;
+    } else {
+      try {
+        scanCursor = store.latestCursor();
+      } catch (error) {
+        return ackError('unavailable', errorMessage(error));
+      }
+    }
+    if (!Number.isInteger(scanCursor) || scanCursor < 0) return ackError('unavailable', 'Event store returned an invalid cursor');
+
+    const sub = {
+      id: msg.id,
+      filter: parsedFilter.filter,
+      scanCursor,
+      lastAck: null,
+      timer: null,
+      closed: false,
+    };
+    record.subscriptions.set(sub.id, sub);
+    // Additive grant ack: lets an SDK resolve subscribe() after scope/validation checks.
+    sendJson(conn.socket, { type: 'ack', id: msg.id, ok: true });
+    this.pollSubscription(record, sub);
+    sub.timer = setInterval(() => { this.pollSubscription(record, sub); }, this.config.subscribePollMs);
+    sub.timer.unref?.();
+    return null;
+  }
+
+  pollSubscription(record, sub) {
+    if (sub.closed) return;
+    if (this.records.get(record.clientId) !== record) {
+      this.stopSubscription(sub);
+      return;
+    }
+    const socket = record.socket;
+    if (!socket || socket.readyState !== WS_OPEN) return;
+    const store = this.host?.store;
+    if (!store) return;
+    let latest;
+    try {
+      latest = store.latestCursor();
+    } catch (error) {
+      this.stopSubscription(sub);
+      this.sendError(socket, 'store_error', errorMessage(error), sub.id);
+      return;
+    }
+    if (!Number.isInteger(latest) || latest <= sub.scanCursor) return;
+
+    // EventStore.range is inclusive on both ends and, with a limit, keeps the
+    // newest entries; bound the window explicitly so no early cursor is skipped.
+    const windowEnd = Math.min(latest, sub.scanCursor + POLL_BATCH_LIMIT);
+    let events;
+    try {
+      events = store.range({ fromCursor: sub.scanCursor + 1, toCursor: windowEnd, limit: POLL_BATCH_LIMIT });
+    } catch (error) {
+      this.stopSubscription(sub);
+      this.sendError(socket, 'store_error', errorMessage(error), sub.id);
+      return;
+    }
+    if (!Array.isArray(events)) events = [];
+    const inWindow = events.filter((event) => (
+      event && Number.isInteger(event.cursor) && event.cursor > sub.scanCursor && event.cursor <= windowEnd
+    ));
+    // Advance the scan position through filtered-out events too, so they are
+    // never re-scanned; nextCursor on the wire stays at the last sent event.
+    sub.scanCursor = inWindow.length ? inWindow[inWindow.length - 1].cursor : windowEnd;
+    const matched = [];
+    for (const event of inWindow) {
+      if (!matchesFilter(sub.filter, event)) continue;
+      const serialized = serializeStoredEvent(event);
+      if (serialized) matched.push(serialized);
+    }
+    if (matched.length === 0) return;
+    const nextCursor = matched[matched.length - 1].cursor;
+    sendJson(socket, { type: 'event_batch', id: sub.id, events: matched, nextCursor });
+  }
+
+  handleUnsubscribe(conn, msg) {
+    if (typeof msg.id !== 'string' || msg.id.length === 0 || msg.id.length > MAX_ID_LENGTH) {
+      return { ok: false, code: 'bad_message', message: `unsubscribe.id must be a non-empty string of at most ${MAX_ID_LENGTH} characters` };
+    }
+    const record = conn.record;
+    const sub = record.subscriptions.get(msg.id);
+    if (sub) {
+      this.stopSubscription(sub);
+      record.subscriptions.delete(msg.id);
+    }
+    sendJson(conn.socket, { type: 'ack', id: msg.id, ok: true });
+    return null;
+  }
+
+  handleClientAck(conn, msg) {
+    if (typeof msg.id !== 'string' || msg.id.length === 0 || msg.id.length > MAX_ID_LENGTH) {
+      return { ok: false, code: 'bad_message', message: `ack.id must be a non-empty string of at most ${MAX_ID_LENGTH} characters` };
+    }
+    if (!Number.isInteger(msg.cursor) || msg.cursor < 0) {
+      return { ok: false, code: 'bad_message', message: 'ack.cursor must be a non-negative integer' };
+    }
+    const sub = conn.record.subscriptions.get(msg.id);
+    if (sub && (sub.lastAck === null || msg.cursor > sub.lastAck)) {
+      sub.lastAck = msg.cursor;
+      this.log.debug?.(`${LABEL} subscription ack`, { clientId: conn.clientId, id: sub.id, cursor: sub.lastAck });
+    }
+    return null;
+  }
+
+  stopSubscription(sub) {
+    if (!sub || sub.closed) return;
+    sub.closed = true;
+    if (sub.timer) {
+      clearInterval(sub.timer);
+      sub.timer = null;
+    }
+  }
+
+  clearSubscriptions(record) {
+    if (!record || !record.subscriptions) return;
+    for (const sub of record.subscriptions.values()) this.stopSubscription(sub);
+    record.subscriptions.clear();
+  }
+}
