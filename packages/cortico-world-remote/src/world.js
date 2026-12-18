@@ -37,6 +37,7 @@ const WS_OPEN = 1;
 const NOOP_LOG = { trace() {}, debug() {}, info() {}, warn() {}, error() {} };
 /** Bounded in-memory audit trail size. */
 export const MAX_AUDIT_ENTRIES = 200;
+const MAX_CALLS = 48;
 /** Bounded per-client push_event idempotency cache size. */
 export const MAX_PUSH_IDEMPOTENCY_ENTRIES = 256;
 const HEARTBEAT_CLOSE_CODE = 4009;
@@ -104,6 +105,8 @@ function formatHostForUrl(bind) {
 export class RemoteWorld {
   id = ID;
   label = LABEL;
+  // Catalog reads must not evict recent calls from the operator view.
+  #calls = [];
 
   constructor(ctx = {}) {
     this.ctx = ctx && typeof ctx === 'object' ? ctx : {};
@@ -233,6 +236,20 @@ export class RemoteWorld {
     return this.audit.map(cloneAuditEntry);
   }
 
+  #beginCall(clientId, tool, hostCallId) {
+    // Only identifiers. Never retain ctx, args, result/error or blobs here.
+    const id = value => typeof value === 'string' && /^[\w.:-]{1,128}$/.test(value)
+      && !this.config.clients.some(client => client.token === value) ? value : null;
+    const call = {
+      kind: 'call', at: new Date().toISOString(), clientId: id(clientId), tool: id(tool),
+      hostCallId: id(hostCallId), wireId: null, sends: 0, status: 'pending', endedAt: null, lateAt: null,
+    };
+    this.#calls.unshift(call);
+    if (this.#calls.length > MAX_CALLS) this.#calls.pop();
+    this.recordAudit(call);
+    return call;
+  }
+
   webUi(language = 'zh') {
     const isEn = String(language).startsWith('en');
     const connected = [...this.records.values()].filter((record) => record.socket?.readyState === WS_OPEN);
@@ -241,6 +258,11 @@ export class RemoteWorld {
     const lastAudit = this.audit.length ? this.audit[this.audit.length - 1] : null;
     return {
       label: LABEL,
+      panels: [{ id: 'calls', title: isEn ? 'Tool calls' : '调用记录', getMethods: ['snapshot'] }],
+      invoke: async (panel, method) => {
+        if (panel !== 'calls' || method !== 'snapshot') throw new Error('Unknown Remote World panel method');
+        return { version: 1, calls: this.#calls.map(call => ({ ...call })) };
+      },
       lamps: [
         {
           label: isEn ? 'Server' : '服务端',
@@ -329,7 +351,7 @@ export class RemoteWorld {
         entry.resolve({
           text: `Remote World gateway stopped before client "${clientId}" answered tool "${entry.tool}".`,
           failed: true,
-        });
+        }, 'shutdown');
       }
     }
     this.pendingByClient.clear();
@@ -561,15 +583,7 @@ export class RemoteWorld {
     // reconcile without re-executing side effects.
     const pending = this.pendingByClient.get(clientId);
     if (pending) {
-      for (const entry of pending.values()) {
-        sendJson(conn.socket, {
-          type: 'tool_call',
-          id: entry.id,
-          tool: entry.tool,
-          args: entry.args,
-          deadlineMs: entry.deadlineMs,
-        });
-      }
+      for (const entry of pending.values()) entry.send(conn.socket);
     }
     return null;
   }
@@ -630,30 +644,31 @@ export class RemoteWorld {
   // ── Tool calls ─────────────────────────────────────────────────────
 
   async callRemoteTool(clientId, toolName, args, ctx = {}) {
+    const call = this.#beginCall(clientId, toolName, ctx?.callId);
+    const finish = (status, outcome) => {
+      call.status = status;
+      call.endedAt = new Date().toISOString();
+      return outcome;
+    };
+    const reject = (status, text) => finish(status, { text, failed: true });
     const record = this.records.get(clientId);
     if (!record || record.socket?.readyState !== WS_OPEN) {
-      return {
-        text: `Remote World client "${clientId}" is offline; tool "${toolName}" was not called.`,
-        failed: true,
-      };
+      return reject('offline', `Remote World client "${clientId}" is offline; tool "${toolName}" was not called.`);
     }
     const safeArgs = isPlainObject(args) ? args : {};
     let serializedArgs;
     try {
       serializedArgs = JSON.stringify(safeArgs);
     } catch {
-      return { text: `Remote tool "${toolName}" arguments are not JSON-serializable.`, failed: true };
+      return reject('invalid_args', `Remote tool "${toolName}" arguments are not JSON-serializable.`);
     }
     if (typeof serializedArgs !== 'string' || Buffer.byteLength(serializedArgs, 'utf8') > MAX_ARGS_BYTES) {
-      return { text: `Remote tool "${toolName}" arguments exceed ${MAX_ARGS_BYTES} bytes or are not JSON-serializable.`, failed: true };
+      return reject('invalid_args', `Remote tool "${toolName}" arguments exceed ${MAX_ARGS_BYTES} bytes or are not JSON-serializable.`);
     }
 
     const signal = ctx && typeof ctx === 'object' ? ctx.signal : undefined;
     if (signal?.aborted) {
-      return {
-        text: `Remote tool "${toolName}" on client "${clientId}" was cancelled before it started (aborted).`,
-        failed: true,
-      };
+      return reject('cancelled', `Remote tool "${toolName}" on client "${clientId}" was cancelled before it started (aborted).`);
     }
 
     let pendingMap = this.pendingByClient.get(clientId);
@@ -662,13 +677,14 @@ export class RemoteWorld {
       this.pendingByClient.set(clientId, pendingMap);
     }
     const id = `call-${++this.callSeq}-${randomUUID().slice(0, 8)}`;
+    call.wireId = id;
     const deadlineMs = Date.now() + this.config.callTimeoutMs;
 
     return await new Promise((resolve) => {
       let entry;
       let cleanupAbort = null;
       let settled = false;
-      const finish = (outcome) => {
+      const settle = (outcome, status) => {
         if (settled) return;
         settled = true;
         if (entry?.timer) clearTimeout(entry.timer);
@@ -676,7 +692,7 @@ export class RemoteWorld {
           try { cleanupAbort(); } catch { /* ignore */ }
           cleanupAbort = null;
         }
-        resolve(outcome);
+        resolve(finish(status, outcome));
       };
       const removePending = () => {
         const current = this.pendingByClient.get(clientId);
@@ -694,18 +710,19 @@ export class RemoteWorld {
         id,
         clientId,
         tool: toolName,
-        args: safeArgs,
-        deadlineMs,
         timer: null,
-        resolve: finish,
+        resolve: settle,
+        send(socket) {
+          if (sendJson(socket, { type: 'tool_call', id, tool: toolName, args: safeArgs, deadlineMs })) call.sends++;
+        },
       };
       entry.timer = setTimeout(() => {
         if (!removePending()) return;
         sendCancel('timeout');
-        finish({
+        settle({
           text: `Remote tool "${toolName}" on client "${clientId}" timed out after ${this.config.callTimeoutMs} ms and was cancelled.`,
           failed: true,
-        });
+        }, 'timeout');
       }, this.config.callTimeoutMs);
       entry.timer.unref?.();
 
@@ -714,10 +731,10 @@ export class RemoteWorld {
         const onAbort = () => {
           if (!removePending()) return;
           sendCancel('aborted');
-          finish({
+          settle({
             text: `Remote tool "${toolName}" on client "${clientId}" was cancelled (aborted).`,
             failed: true,
-          });
+          }, 'cancelled');
         };
         signal.addEventListener('abort', onAbort, { once: true });
         cleanupAbort = () => { signal.removeEventListener('abort', onAbort); };
@@ -728,13 +745,7 @@ export class RemoteWorld {
       }
       // If send fails because the socket just dropped, the pending entry stays
       // alive and is re-sent after the client reconnects (or fails on timeout).
-      sendJson(record.socket, {
-        type: 'tool_call',
-        id,
-        tool: toolName,
-        args: safeArgs,
-        deadlineMs,
-      });
+      entry.send(record.socket);
     });
   }
 
@@ -744,12 +755,18 @@ export class RemoteWorld {
     const { id, succeeded, text, error, blobs } = parsed.result;
     const pendingMap = this.pendingByClient.get(conn.clientId);
     const entry = pendingMap?.get(id);
-    // Duplicate results after completion (or unknown ids) are ignored.
-    if (!entry) return null;
+    if (!entry) {
+      // A valid, same-client late reply is evidence, not a new terminal outcome.
+      const call = this.#calls.find(c => c.wireId === id && c.clientId === conn.clientId);
+      if (call && !call.lateAt && ['timeout', 'cancelled', 'shutdown'].includes(call.status)) {
+        call.lateAt = new Date().toISOString();
+      }
+      return null;
+    }
     pendingMap.delete(id);
     if (pendingMap.size === 0) this.pendingByClient.delete(conn.clientId);
-    if (succeeded) entry.resolve({ text, ...(blobs?.length ? { blobs } : {}) });
-    else entry.resolve({ text: error, failed: true });
+    if (succeeded) entry.resolve({ text, ...(blobs?.length ? { blobs } : {}) }, 'succeeded');
+    else entry.resolve({ text: error, failed: true }, 'failed');
     return null;
   }
 

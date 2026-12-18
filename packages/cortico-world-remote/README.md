@@ -55,7 +55,7 @@ Dynamic tools: `world.tools()` returns one `ToolDef` per tool of every currently
 }
 ```
 
-The handler receives the Cortico tool context `ctx` (`{ signal? }` is used; see tool cancellation) and resolves to `{ text, blobs? }` on success or `{ text, failed: true }` on timeout, abort, explicit client failure, offline client, or gateway stop. Successful outcomes carry `blobs` as Cortico API 6 `BlobInput[]` (`{ bytes: Buffer, mime, name?, fallbackText }`) when the client returned blobs.
+The handler uses `ctx.signal` for cancellation and `ctx.callId` for local correlation when provided. It resolves to `{ text, blobs? }` on success or `{ text, failed: true }` on timeout, abort, explicit client failure, offline client, or gateway stop. Successful outcomes carry `blobs` as Cortico API 6 `BlobInput[]` (`{ bytes: Buffer, mime, name?, fallbackText }`) when the client returned blobs.
 
 ## Protocol v0
 
@@ -150,8 +150,17 @@ The gateway keeps a bounded in-memory audit ring of **200** entries (oldest evic
 
 - `{ at, kind: 'catalog', tools: [exposed tool names], clients: [{ clientId, scopes, tools }] }` — recorded on **every** `world.tools()` call (no dedupe; `envPromptVars()` and `webUi()` do not record). Each client entry's `tools` lists the raw tool names that client contributes (empty when the client lacks the `tools` scope).
 - `{ at, kind: 'denied', clientId, action, requiredScope }` — recorded when a client attempts an operation without the required scope without changing the denial behavior: `push_event` without `event.push`, `subscribe` without `event.read`, and `hello` tool declarations ignored because `tools` is missing (`action: 'hello.tools'`).
+- `{ kind: 'call', at, clientId, tool, hostCallId, wireId, sends, status, endedAt, lateAt }` — one entry per handler invocation, updated in place. No arguments, results, errors, attachments, scopes or credentials are copied into these entries. A host ID is local to a session, **not** a deduplication key and never forwarded. Optional or invalid IDs are `null` (allowed: 1–128 ASCII letters, digits, `_ . : -`, excluding configured tokens).
 
 `webUi()` includes a small badge showing the last audit entry's kind and time (`none` before any entry). The ring persists for the lifetime of the `RemoteWorld` instance (not persisted across process restarts).
+
+### Operator view (gateway 0.2.0)
+
+Open **Remote World → Tool calls**. The host's read-only panel method `calls/snapshot` returns `{ version: 1, calls: [...] }`. Only the last 48 calls by start time are retained here (newest first), independently of catalog reads. This method is not available over the remote socket or as a model tool. The panel uses Coo's WebUI access boundary; only expose that UI to trusted operators. No Solver installation is required.
+
+- `pending` → `succeeded` / `failed` (client reply), `timeout`, `cancelled` or `shutdown`. Attempts rejected before dispatch (`offline`, `invalid_args`, pre-aborted `cancelled`) have no wire ID. `sends` counts successful local socket writes, not remote executions. Reconnect reuses the wire ID and original deadline.
+- `at`, `endedAt` and `lateAt` are ISO timestamps; missing timestamps are `null`. The first valid reply from the same authenticated client after cancellation, timeout or shutdown only sets `lateAt` while the call is retained. Other duplicates, malformed frames, unknown or evicted IDs cannot create records or change outcomes. Neither a receipt nor cancellation confirms a physical action.
+- `test/calls.test.mjs` covers the panel contract, isolation, retention, redaction, resend, cancellation and late replies with loopback sockets. The WebSocket protocol and SDK are unchanged.
 
 ## Usage sketch (inside Cortico)
 
