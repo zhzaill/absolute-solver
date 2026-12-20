@@ -2,6 +2,12 @@
 
 Zero-dependency TypeScript SDK for the Cortico **Remote World** gateway protocol v0 (see [`../cortico-world-remote`](../cortico-world-remote/README.md)). It uses the global `WebSocket` (Node.js ≥ 22; browsers/Edge runtimes with a global `WebSocket` also work), sends JSON text frames, and compiles to ESM with type declarations.
 
+## Install
+
+```sh
+npm install remote-world-client
+```
+
 The build compiles `src/` to `dist/` with `tsc` (build output is git-ignored). Build and test from the monorepo root:
 
 ```powershell

@@ -3,6 +3,13 @@
   "version": "0.1.0",
   "description": "Zero-dependency TypeScript client SDK for the Cortico Remote World gateway protocol v0 (WebSocket).",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/zhzaill/absolute-solver.git",
+    "directory": "packages/remote-world-client"
+  },
+  "homepage": "https://github.com/zhzaill/absolute-solver/tree/main/packages/remote-world-client#readme",
+  "bugs": { "url": "https://github.com/zhzaill/absolute-solver/issues" },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -14,8 +21,10 @@
   },
   "files": ["dist", "src", "README.md"],
   "engines": { "node": ">=22" },
+  "publishConfig": { "access": "public" },
   "scripts": {
     "build": "tsc -p tsconfig.json",
+    "prepack": "npm run build",
     "test": "node --test test/*.test.mjs"
   },
   "keywords": ["cortico", "remote-world", "websocket", "sdk", "typescript"],
