@@ -3,6 +3,13 @@
   "version": "0.2.0",
   "description": "Remote World gateway for Cortico API 6: external apps and devices register first-class tools and exchange events over a WebSocket protocol.",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/zhzaill/absolute-solver.git",
+    "directory": "packages/cortico-world-remote"
+  },
+  "homepage": "https://github.com/zhzaill/absolute-solver/tree/main/packages/cortico-world-remote#readme",
+  "bugs": { "url": "https://github.com/zhzaill/absolute-solver/issues" },
   "type": "module",
   "main": "./src/index.js",
   "exports": {

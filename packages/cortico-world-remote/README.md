@@ -6,6 +6,14 @@ External apps and devices connect to this World over WebSocket, register tools i
 
 This is an early prototype (protocol v0). It is intentionally small and has the limitations listed at the end.
 
+## Install
+
+```sh
+npm install cortico-world-remote
+```
+
+Requires Node.js ≥ 22 and a Cortico API 6 host that loads it as a World. The companion TypeScript client is [`remote-world-client`](../remote-world-client/README.md).
+
 ## Configuration (`worlds.remote`)
 
 | Key | Default | Validation |

@@ -13,7 +13,7 @@ const directory = new URL('./node_modules/cortico-world-absolute-solver/', impor
 const worldEntry = import.meta.resolve('cortico-world-absolute-solver');
 const worldRequire = createRequire(worldEntry);
 const installedRoot = await realpath(fileURLToPath(new URL('./node_modules/', import.meta.url)));
-for (const specifier of ['absolute-solver-core', 'ws']) {
+for (const specifier of ['absolute-solver-core', 'absolute-solver-board', 'ws']) {
   const resolved = await realpath(worldRequire.resolve(specifier));
   const expected = await realpath(fileURLToPath(new URL(`./node_modules/${specifier}/`, import.meta.url)));
   assert.ok(resolved.startsWith(expected), `${specifier} must resolve from the external archive installation`);

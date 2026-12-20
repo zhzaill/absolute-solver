@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 const repository = await realpath(fileURLToPath(new URL('../', import.meta.url)));
 const packageSource = join(repository, 'packages', 'absolute-solver-core');
+const boardSource = join(repository, 'packages', 'absolute-solver-board');
 const worldSource = join(repository, 'packages', 'cortico-world-absolute-solver');
 const cardputerSource = join(repository, 'packages', 'cortico-world-cardputer');
 const microduckArgument = process.argv.slice(2).find(value => value.startsWith('--microduck='));
@@ -147,8 +148,10 @@ console.log('Installed package: all ' + Object.keys(metadata.exports).length + '
   const wsMetadata = JSON.parse(await readFile(join(wsSource, 'package.json'), 'utf8'));
   const lock = JSON.parse(await readFile(join(repository, 'package-lock.json'), 'utf8'));
   assert.equal(wsMetadata.version, lock.packages?.['node_modules/ws']?.version, 'ws fixture must match the root lockfile; run npm ci first');
-  const fixtureVersions = { 'absolute-solver-core': metadata.version, ws: wsMetadata.version };
+  const boardMetadata = JSON.parse(await readFile(join(boardSource, 'package.json'), 'utf8'));
+  const fixtureVersions = { 'absolute-solver-core': metadata.version, 'absolute-solver-board': boardMetadata.version, ws: wsMetadata.version };
   assertWorldDependencies(JSON.parse(await readFile(join(worldSource, 'package.json'), 'utf8')), fixtureVersions);
+  const boardArchive = pack(boardSource, temporaryDirectory);
   const wsArchive = pack(wsSource, temporaryDirectory);
   const worldArchive = pack(worldSource, temporaryDirectory);
   const cardputerArchive = pack(cardputerSource, temporaryDirectory);
@@ -156,14 +159,14 @@ console.log('Installed package: all ' + Object.keys(metadata.exports).length + '
   await writeFile(join(worldConsumer, 'package.json'), JSON.stringify({
     name: 'absolute-solver-external-world-consumer', private: true, type: 'module',
   }));
-  console.log('Installing the world + core + locked ws archives in an empty external project (offline fixtures; registry availability is not checked).');
+  console.log('Installing the world + board + core + locked ws archives in an empty external project (offline fixtures; registry availability is not checked).');
   npm([
     'install', '--offline', '--ignore-scripts', '--no-audit', '--no-fund',
     '--package-lock=false', '--workspaces=false', '--omit=optional', '--legacy-peer-deps',
     '--cache', join(temporaryDirectory, 'empty-npm-cache'),
-    archive, wsArchive, worldArchive, cardputerArchive, ...(microduckArchive ? [microduckArchive] : []),
+    archive, boardArchive, wsArchive, worldArchive, cardputerArchive, ...(microduckArchive ? [microduckArchive] : []),
   ], worldConsumer);
-  for (const name of ['absolute-solver-core', 'cortico-world-absolute-solver', 'ws']) {
+  for (const name of ['absolute-solver-core', 'absolute-solver-board', 'cortico-world-absolute-solver', 'ws']) {
     const installed = join(worldConsumer, 'node_modules', name);
     assert.equal(await realpath(installed), installed, `${name} must be installed from its archive, never linked to the checkout`);
     const installedMetadata = JSON.parse(await readFile(join(installed, 'package.json'), 'utf8'));
