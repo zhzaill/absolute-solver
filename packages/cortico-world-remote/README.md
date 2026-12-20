@@ -12,7 +12,7 @@ This is an early prototype (protocol v0). It is intentionally small and has the 
 npm install cortico-world-remote
 ```
 
-Requires Node.js ≥ 22 and a Cortico API 6 host that loads it as a World. The companion TypeScript client is [`remote-world-client`](../remote-world-client/README.md).
+Requires Node.js ≥ 22 and a Cortico API 6 host that loads it as a World. The companion TypeScript client is [`remote-world-client`](https://github.com/zhzaill/absolute-solver/tree/main/packages/remote-world-client#readme).
 
 ## Configuration (`worlds.remote`)
 
